@@ -3,6 +3,7 @@ import { MessageCircle, X, Send, Bot, User, Trash2 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { aiApi } from "@/api/ai";
 import { cn } from "@/lib/utils";
+import { ensureAuthenticated } from "@/store";
 import ReactMarkdown from "react-markdown";
 
 interface Message {
@@ -105,7 +106,11 @@ export default function FloatingChat() {
           <Button
             size="icon"
             aria-label="Mở trợ lý AI"
-            onClick={() => setIsOpen(true)}
+            onClick={() => {
+              if (ensureAuthenticated("trò chuyện cùng trợ lý AI")) {
+                setIsOpen(true);
+              }
+            }}
             className="h-12 w-12 md:h-14 md:w-14"
           >
             <MessageCircle className="h-6 w-6 text-white" />

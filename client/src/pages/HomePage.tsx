@@ -7,14 +7,19 @@ import {
   Plus,
   ArrowRight,
   Sparkles,
+  LogIn,
+  ShieldCheck,
+  Smartphone,
 } from "lucide-react";
 import { useNotes, useFolders, useTags, useI18n } from "@/hooks";
 import { useNoteModalStore } from "@/store";
+import { useAuthStore } from "@/store/authStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { Button, Card, EmptyState, Skeleton } from "@/components/ui";
 import { NoteCard } from "@/components/notes";
 
 export default function HomePage() {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { data: notesData, isLoading: notesLoading } = useNotes({ limit: 4 });
   const { data: folders } = useFolders();
   const { data: tags } = useTags();
@@ -46,10 +51,31 @@ export default function HomePage() {
     },
   ];
 
+  const guestHighlights = [
+    {
+      title: "Ghi chú Markdown & Code",
+      desc: "Soạn thảo nhanh với trình chỉnh sửa mượt mà, lưu tự động và đính kèm tệp.",
+      icon: FileText,
+      bg: "#19c8b9",
+    },
+    {
+      title: "Thư mục & Thẻ thông minh",
+      desc: "Sắp xếp ghi chú theo thư mục màu sắc, gắn tag và tìm kiếm tức thì.",
+      icon: FolderOpen,
+      bg: "#6fba2c",
+    },
+    {
+      title: "PWA mượt mà & Bảo mật 30 ngày",
+      desc: "Trải nghiệm như ứng dụng gốc trên mobile, đồng bộ trợ lý AI và giữ đăng nhập 30 ngày.",
+      icon: Smartphone,
+      bg: "#e59266",
+    },
+  ];
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto animate-animal-fade-in">
       {/* Welcome section */}
-      {settings.showWelcome && (
+      {(settings.showWelcome || !isAuthenticated) && (
         <section className="rounded-[24px] border-2 border-[var(--animal-border-subtle)] bg-card p-6 md:p-8">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--animal-primary-bg)] px-3 py-1 text-xs font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] mb-3">
             <Sparkles className="h-3.5 w-3.5" />
@@ -61,12 +87,75 @@ export default function HomePage() {
           <p className="text-sm sm:text-base text-[var(--animal-text-body)] mb-5 max-w-xl leading-relaxed">
             {settings.welcomeMessage}
           </p>
-          <Button onClick={() => openCreateModal()} className="gap-2">
-            <Plus className="h-4 w-4" />
-            {t("note.create")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={() => openCreateModal()} className="gap-2">
+              <Plus className="h-4 w-4" />
+              {t("note.create")}
+            </Button>
+            {!isAuthenticated && (
+              <Link to="/login">
+                <Button variant="outline" className="gap-2">
+                  <LogIn className="h-4 w-4" />
+                  Đăng nhập / Đăng ký
+                </Button>
+              </Link>
+            )}
+          </div>
         </section>
       )}
+
+      {!isAuthenticated ? (
+        <>
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {guestHighlights.map((item) => (
+              <Card key={item.title} className="p-5">
+                <div
+                  className="w-11 h-11 rounded-[16px] text-white flex items-center justify-center mb-3.5"
+                  style={{ backgroundColor: item.bg }}
+                >
+                  <item.icon className="h-5 w-5" />
+                </div>
+                <h2 className="text-base font-bold text-[var(--animal-text)] mb-1.5">
+                  {item.title}
+                </h2>
+                <p className="text-sm text-[var(--animal-text-body)] leading-relaxed">
+                  {item.desc}
+                </p>
+              </Card>
+            ))}
+          </section>
+
+          <Card className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/50">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-[14px] bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-bold text-base text-[var(--animal-text)]">
+                  Đăng nhập khi bạn sẵn sàng ghi chú
+                </h2>
+                <p className="text-sm text-[var(--animal-text-body)] mt-0.5">
+                  Toàn bộ ghi chú, thư mục và trợ lý AI của bạn được đồng bộ an toàn và lưu phiên đăng nhập đến 30 ngày.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Link to="/register">
+                <Button variant="outline" size="sm">
+                  Tạo tài khoản
+                </Button>
+              </Link>
+              <Link to="/login">
+                <Button size="sm" className="gap-1.5">
+                  <LogIn className="h-4 w-4" />
+                  Đăng nhập
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        </>
+      ) : (
+        <>
 
       {/* Stats */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -162,6 +251,8 @@ export default function HomePage() {
             ))}
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   );

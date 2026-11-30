@@ -36,9 +36,10 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         
-        <Route element={<ProtectedRoute />}>
-          <Route element={<MainLayout><Outlet /></MainLayout>}>
-            <Route path="/" element={<HomePage />} />
+        <Route element={<MainLayout><Outlet /></MainLayout>}>
+          <Route path="/" element={<HomePage />} />
+
+          <Route element={<ProtectedRoute />}>
             <Route path="/notes" element={<NotesPage />} />
             <Route path="/notes/:id" element={<NoteDetailPage />} />
             <Route path="/folder/:folderId" element={<NotesPage />} />

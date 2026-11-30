@@ -22,31 +22,60 @@ const PUBLIC_AUTH_PATHS = [
   "/auth/refresh-token",
 ];
 
-let refreshPromise: Promise<string | null> | null = null;
+type RefreshResult =
+  | { status: "ok"; token: string }
+  | { status: "invalid"; token: null }
+  | { status: "transient"; token: null };
 
-const refreshAccessToken = async (): Promise<string | null> => {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
+
+export const refreshAccessToken = async (): Promise<RefreshResult> => {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
-    const refreshToken = localStorage.getItem("refreshToken");
-    if (!refreshToken) return null;
+  refreshPromise = (async (): Promise<RefreshResult> => {
+    const state = useAuthStore.getState();
+    const refreshToken =
+      state.refreshToken || localStorage.getItem("refreshToken");
+    if (!refreshToken) {
+      return { status: "invalid", token: null };
+    }
+
+    if (
+      state.refreshTokenExpiresAt &&
+      Date.now() >= state.refreshTokenExpiresAt
+    ) {
+      return { status: "invalid", token: null };
+    }
 
     try {
-      const res = await axios.post<{ success?: boolean; token?: string }>(
-        `${API_URL}/auth/refresh-token`,
-        { refreshToken },
-        { timeout: 10000 },
-      );
+      const res = await axios.post<{
+        success?: boolean;
+        token?: string;
+        refreshToken?: string;
+        accessTokenExpiresAt?: number;
+        refreshTokenExpiresAt?: number;
+      }>(`${API_URL}/auth/refresh-token`, { refreshToken }, { timeout: 10000 });
 
       if (res.data?.success && res.data?.token) {
-        useAuthStore.getState().setToken(res.data.token);
-        return res.data.token;
+        useAuthStore.getState().setToken(res.data.token, {
+          refreshToken: res.data.refreshToken,
+          accessTokenExpiresAt: res.data.accessTokenExpiresAt,
+          refreshTokenExpiresAt: res.data.refreshTokenExpiresAt,
+        });
+        return { status: "ok", token: res.data.token };
       }
-      return null;
-    } catch {
-      return null;
+      return { status: "invalid", token: null };
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 400 || status === 401 || status === 403) {
+        return { status: "invalid", token: null };
+      }
+      // Network/offline/5xx errors must not drop the 30-day session
+      return { status: "transient", token: null };
     } finally {
       refreshPromise = null;
     }
@@ -57,8 +86,36 @@ const refreshAccessToken = async (): Promise<string | null> => {
 
 // Request interceptor
 api.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = useAuthStore.getState().token;
+  async (config: InternalAxiosRequestConfig) => {
+    const requestUrl = config.url || "";
+    const isPublicAuthRequest = PUBLIC_AUTH_PATHS.some((path) =>
+      requestUrl.includes(path),
+    );
+    const state = useAuthStore.getState();
+    let token = state.token;
+
+    if (!isPublicAuthRequest && state.isAuthenticated) {
+      if (
+        state.refreshTokenExpiresAt &&
+        Date.now() >= state.refreshTokenExpiresAt
+      ) {
+        state.logout();
+        token = null;
+      } else if (
+        token &&
+        state.accessTokenExpiresAt &&
+        Date.now() >= state.accessTokenExpiresAt - TOKEN_REFRESH_SKEW_MS
+      ) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed.status === "ok" && refreshed.token) {
+          token = refreshed.token;
+        } else if (refreshed.status === "invalid") {
+          state.logout();
+          token = null;
+        }
+      }
+    }
+
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -89,18 +146,24 @@ api.interceptors.response.use(
     ) {
       originalRequest._retry = true;
 
-      const newToken = await refreshAccessToken();
-      if (newToken) {
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+      const refreshResult = await refreshAccessToken();
+      if (refreshResult.status === "ok" && refreshResult.token) {
+        originalRequest.headers.Authorization = `Bearer ${refreshResult.token}`;
         return api(originalRequest);
       }
 
-      useAuthStore.getState().logout();
-      if (
-        window.location.pathname !== "/login" &&
-        window.location.pathname !== "/register"
-      ) {
-        window.location.replace("/login");
+      if (refreshResult.status === "invalid") {
+        const wasAuthenticated = useAuthStore.getState().isAuthenticated;
+        useAuthStore.getState().logout();
+        const path = window.location.pathname;
+        if (
+          wasAuthenticated &&
+          path !== "/" &&
+          path !== "/login" &&
+          path !== "/register"
+        ) {
+          window.location.replace("/login");
+        }
       }
     }
 

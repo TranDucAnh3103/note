@@ -7,6 +7,7 @@ import {
 } from "@/components/notes";
 import { FolderModal } from "@/components/folders";
 import { FloatingChat } from "@/components/ui";
+import { LoginPromptDialog } from "@/components/auth";
 import { useCopyProtection, useKeyboardShortcuts } from "@/hooks";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useAuthStore } from "@/store/authStore";
@@ -25,6 +26,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
 
   const { settings } = useSettingsStore();
   const token = useAuthStore((state) => state.token);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const updateAuth = useAuthStore((state) => state.updateAuth);
 
   useEffect(() => {
@@ -77,10 +79,15 @@ export default function MainLayout({ children }: MainLayoutProps) {
       <MobileBottomNav />
 
       {/* Shared Modals */}
-      <NoteModal />
-      <ImportNoteModal />
-      <FolderModal />
-      <NoteDeleteDialog />
+      <LoginPromptDialog />
+      {isAuthenticated && (
+        <>
+          <NoteModal />
+          <ImportNoteModal />
+          <FolderModal />
+          <NoteDeleteDialog />
+        </>
+      )}
       {settings.aiEnabled && <FloatingChat />}
     </div>
   );

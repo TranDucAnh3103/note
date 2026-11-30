@@ -9,6 +9,9 @@ const config = require('../config');
 const { validationResult } = require('express-validator');
 const sendEmail = require('../services/emailService');
 
+const ACCESS_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+
 const serializeAuthUser = (user) => ({
   _id: user._id,
   username: user.username,
@@ -27,27 +30,33 @@ const serializeAuthUser = (user) => ({
 
 // Get token from model, create cookie and send response
 const sendTokenResponse = async (user, statusCode, res) => {
-  // Create access token
+  const now = Date.now();
+  const accessTokenExpiresAt = now + ACCESS_TOKEN_TTL_SECONDS * 1000;
+  const refreshTokenExpiresAt = now + REFRESH_TOKEN_TTL_SECONDS * 1000;
+
+  // Create access token (7 days)
   const token = jwt.sign({ id: user._id }, config.jwtSecret, {
-    expiresIn: '1h',
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
   });
 
-  // Create refresh token
+  // Create refresh token (30 days)
   const refreshToken = jwt.sign({ id: user._id }, config.jwtRefreshSecret, {
-    expiresIn: '7d',
+    expiresIn: REFRESH_TOKEN_TTL_SECONDS,
   });
 
   // Save refresh token to db
   await RefreshToken.create({
     token: refreshToken,
     userId: user._id,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    expiresAt: new Date(refreshTokenExpiresAt),
   });
 
   res.status(statusCode).json({
     success: true,
     token,
     refreshToken,
+    accessTokenExpiresAt,
+    refreshTokenExpiresAt,
     user: serializeAuthUser(user),
   });
 };
@@ -202,14 +211,36 @@ exports.refreshToken = asyncHandler(async (req, res, next) => {
       return next(new ApiError('Your account has been blocked', 403));
     }
 
-    // Generate new access token
+    if (!tokenDoc.expiresAt || tokenDoc.expiresAt <= new Date()) {
+      await RefreshToken.deleteOne({ _id: tokenDoc._id });
+      return next(new ApiError('Refresh token expired', 401));
+    }
+
+    const now = Date.now();
+    const accessTokenExpiresAt = now + ACCESS_TOKEN_TTL_SECONDS * 1000;
+    const refreshTokenExpiresAt = now + REFRESH_TOKEN_TTL_SECONDS * 1000;
+
+    // Generate new access token & extend 30-day refresh token session
     const token = jwt.sign({ id: user._id }, config.jwtSecret, {
-      expiresIn: '1h',
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
     });
+    const nextRefreshToken = jwt.sign(
+      { id: user._id },
+      config.jwtRefreshSecret,
+      { expiresIn: REFRESH_TOKEN_TTL_SECONDS }
+    );
+
+    tokenDoc.token = nextRefreshToken;
+    tokenDoc.expiresAt = new Date(refreshTokenExpiresAt);
+    tokenDoc.createdAt = new Date(now);
+    await tokenDoc.save();
 
     res.status(200).json({
       success: true,
-      token
+      token,
+      refreshToken: nextRefreshToken,
+      accessTokenExpiresAt,
+      refreshTokenExpiresAt,
     });
   } catch (err) {
     await RefreshToken.deleteOne({ token: refreshToken });

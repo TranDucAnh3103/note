@@ -12,18 +12,22 @@ import type {
 } from "@/types";
 import toast from "react-hot-toast";
 import { FOLDERS_QUERY_KEY } from "./useFolders";
+import { useAuthStore } from "@/store/authStore";
 
 export const NOTES_QUERY_KEY = ["notes"];
 export const TAGS_QUERY_KEY = ["tags"];
 
 export const useNotes = (params?: NotesQueryParams) => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     queryKey: [...NOTES_QUERY_KEY, params],
     queryFn: () => noteApi.getAll(params),
+    enabled: isAuthenticated,
   });
 };
 
 export const useInfiniteNotes = (params?: Omit<NotesQueryParams, "page">) => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useInfiniteQuery({
     queryKey: [...NOTES_QUERY_KEY, "infinite", params],
     queryFn: ({ pageParam = 1 }) =>
@@ -31,21 +35,25 @@ export const useInfiniteNotes = (params?: Omit<NotesQueryParams, "page">) => {
     getNextPageParam: (lastPage) =>
       lastPage.pagination.hasMore ? lastPage.pagination.page + 1 : undefined,
     initialPageParam: 1,
+    enabled: isAuthenticated,
   });
 };
 
 export const useNote = (id: string) => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     queryKey: [...NOTES_QUERY_KEY, id],
     queryFn: () => noteApi.getById(id),
-    enabled: !!id,
+    enabled: isAuthenticated && !!id,
   });
 };
 
 export const useTags = () => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     queryKey: TAGS_QUERY_KEY,
     queryFn: noteApi.getTags,
+    enabled: isAuthenticated,
   });
 };
 

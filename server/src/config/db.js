@@ -7,6 +7,14 @@ const connectDB = async () => {
     });
 
     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+
+    // Ensure RefreshToken TTL index matches 30-day session lifetime
+    conn.connection.db
+      .command({
+        collMod: 'refreshtokens',
+        index: { keyPattern: { createdAt: 1 }, expireAfterSeconds: 30 * 24 * 60 * 60 },
+      })
+      .catch(() => {});
   } catch (error) {
     console.error(`❌ MongoDB Connection Error: ${error.message}`);
     process.exit(1);
