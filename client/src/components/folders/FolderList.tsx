@@ -1,10 +1,8 @@
-import { AnimatePresence } from "framer-motion";
 import { Plus } from "lucide-react";
 import { Folder } from "@/types";
 import FolderItem from "./FolderItem";
-import { Button } from "@/components/ui";
+import { Button, Skeleton } from "@/components/ui";
 import { useFolderModalStore } from "@/store";
-
 import { useI18n } from "@/hooks";
 
 interface FolderListProps {
@@ -18,38 +16,39 @@ export default function FolderList({ folders, isLoading }: FolderListProps) {
 
   if (isLoading) {
     return (
-      <div className="space-y-2 px-2">
+      <div className="space-y-2 px-3">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-10 rounded-lg bg-muted animate-pulse" />
+          <Skeleton key={i} variant="text" className="h-10 rounded-full" />
         ))}
       </div>
     );
   }
 
   return (
-    <div className="space-y-1 px-2">
-      <div className="flex items-center justify-between px-3 py-2">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+    <div className="space-y-1.5 px-3">
+      <div className="flex items-center justify-between px-3 py-1.5">
+        <span className="text-xs font-bold text-[var(--animal-text-muted)] uppercase tracking-wider">
           {t("app.folders")}
         </span>
         <Button
           variant="ghost"
           size="icon-sm"
+          aria-label="Tạo thư mục mới"
           onClick={openCreateModal}
-          className="h-6 w-6"
+          className="h-7 w-7"
         >
           <Plus className="h-4 w-4" />
         </Button>
       </div>
 
-      <AnimatePresence mode="popLayout">
+      <div className="space-y-1">
         {folders.map((folder) => (
           <FolderItem key={folder._id} folder={folder} />
         ))}
-      </AnimatePresence>
+      </div>
 
       {folders.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-4">
+        <p className="text-sm text-[var(--animal-text-muted)] text-center py-4">
           Chưa có thư mục nào
         </p>
       )}

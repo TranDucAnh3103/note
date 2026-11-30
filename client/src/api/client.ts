@@ -4,82 +4,110 @@ import axios, {
   InternalAxiosRequestConfig,
 } from "axios";
 import { API_URL } from "@/constants";
+import { useAuthStore } from "@/store/authStore";
 
 const api = axios.create({
   baseURL: API_URL,
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 10000,
+  timeout: 12000,
 });
+
+const PUBLIC_AUTH_PATHS = [
+  "/auth/login",
+  "/auth/register",
+  "/auth/send-otp",
+  "/auth/google",
+  "/auth/refresh-token",
+];
+
+let refreshPromise: Promise<string | null> | null = null;
+
+const refreshAccessToken = async (): Promise<string | null> => {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    const refreshToken = localStorage.getItem("refreshToken");
+    if (!refreshToken) return null;
+
+    try {
+      const res = await axios.post<{ success?: boolean; token?: string }>(
+        `${API_URL}/auth/refresh-token`,
+        { refreshToken },
+        { timeout: 10000 },
+      );
+
+      if (res.data?.success && res.data?.token) {
+        useAuthStore.getState().setToken(res.data.token);
+        return res.data.token;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+};
 
 // Request interceptor
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // Read from zustand persist storage
-    const storage = localStorage.getItem("auth-storage");
-    if (storage) {
-      try {
-        const parsed = JSON.parse(storage);
-        const token = parsed.state?.token;
-        if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
-        }
-      } catch (e) {
-        // ignore parse error
-      }
+    const token = useAuthStore.getState().token;
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
   },
-  (error: AxiosError) => {
-    return Promise.reject(error);
-  },
+  (error: AxiosError) => Promise.reject(error),
 );
 
 // Response interceptor
 api.interceptors.response.use(
-  (response: AxiosResponse) => {
-    return response.data;
-  },
+  (response: AxiosResponse) => response.data,
   async (error: AxiosError<{ error?: string }>) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const originalRequest = error.config as
+      | (InternalAxiosRequestConfig & { _retry?: boolean })
+      | undefined;
 
-    // Handle 401 Unauthorized
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    const requestUrl = originalRequest?.url || "";
+    const isPublicAuthRequest = PUBLIC_AUTH_PATHS.some((path) =>
+      requestUrl.includes(path),
+    );
+
+    // Handle 401 Unauthorized on protected endpoints with concurrency lock
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isPublicAuthRequest
+    ) {
       originalRequest._retry = true;
 
-      const refreshToken = localStorage.getItem("refreshToken");
-      if (refreshToken) {
-        try {
-          const res = await axios.post(`${API_URL}/auth/refresh-token`, { refreshToken });
-          if (res.data.success && res.data.token) {
-            // Update the token in authStore (zustand)
-            const storage = localStorage.getItem("auth-storage");
-            if (storage) {
-              const parsed = JSON.parse(storage);
-              parsed.state.token = res.data.token;
-              localStorage.setItem("auth-storage", JSON.stringify(parsed));
-            }
-            
-            // Retry original request
-            originalRequest.headers.Authorization = `Bearer ${res.data.token}`;
-            return api(originalRequest);
-          }
-        } catch (refreshError) {
-          // If refresh token fails, clear it and let the user login again
-          localStorage.removeItem("refreshToken");
-          localStorage.removeItem("auth-storage");
-          window.location.href = "/login";
-        }
-      } else {
-        localStorage.removeItem("auth-storage");
-        window.location.href = "/login";
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return api(originalRequest);
+      }
+
+      useAuthStore.getState().logout();
+      if (
+        window.location.pathname !== "/login" &&
+        window.location.pathname !== "/register"
+      ) {
+        window.location.replace("/login");
       }
     }
 
     const message =
-      error.response?.data?.error || error.message || "An error occurred";
-    console.error("API Error:", message);
+      error.response?.data?.error ||
+      error.message ||
+      "Đã xảy ra lỗi kết nối";
     return Promise.reject(new Error(message));
   },
 );

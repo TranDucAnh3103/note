@@ -39,14 +39,22 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
+      const hasExplicitCors = Boolean(process.env.CORS_ORIGINS);
       const configured = (config.corsOrigins || []).map((o) => o.trim());
       if (configured.includes(origin) || configured.includes('*')) {
         return callback(null, true);
       }
-      if (/^https:\/\/[a-zA-Z0-9-.]+\.vercel\.app$/.test(origin)) {
+      if (
+        (!hasExplicitCors || process.env.ALLOW_VERCEL_PREVIEWS === 'true') &&
+        /^https:\/\/[a-zA-Z0-9-.]+\.vercel\.app$/.test(origin)
+      ) {
         return callback(null, true);
       }
-      if (/^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
+      if (
+        config.nodeEnv !== 'production' &&
+        (/^http:\/\/localhost(:\d+)?$/.test(origin) ||
+          /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin))
+      ) {
         return callback(null, true);
       }
       return callback(null, false);

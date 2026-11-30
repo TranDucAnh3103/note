@@ -7,10 +7,15 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import App from "./App";
 import "./index.css";
 
+const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  "1843465297-bbnnggqpe1s5r82gtvi2h0kli7fves7c.apps.googleusercontent.com";
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
+      staleTime: 1000 * 60 * 3, // 3 minutes
+      gcTime: 1000 * 60 * 10, // 10 minutes GC to preserve mobile PWA memory
       retry: 1,
       refetchOnWindowFocus: false,
     },
@@ -21,17 +26,24 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <GoogleOAuthProvider clientId="1843465297-bbnnggqpe1s5r82gtvi2h0kli7fves7c.apps.googleusercontent.com">
+        <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
           <App />
         </GoogleOAuthProvider>
         <Toaster
-          position="bottom-right"
+          position="top-center"
+          containerStyle={{
+            top: "calc(env(safe-area-inset-top, 0px) + 12px)",
+          }}
           toastOptions={{
             duration: 3000,
             style: {
-              background: "hsl(var(--card))",
-              color: "hsl(var(--card-foreground))",
-              border: "1px solid hsl(var(--border))",
+              background: "var(--animal-bg-content)",
+              color: "var(--animal-text)",
+              border: "1.5px solid var(--animal-border)",
+              borderRadius: "18px",
+              fontFamily: "var(--animal-font)",
+              fontWeight: 600,
+              boxShadow: "var(--animal-shadow-base)",
             },
           }}
         />

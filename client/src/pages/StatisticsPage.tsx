@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { useMemo } from "react";
 import {
   BarChart3,
   FileText,
@@ -7,7 +7,7 @@ import {
   Archive,
   Calendar,
 } from "lucide-react";
-import { useNotes, useFolders, useTags } from "@/hooks";
+import { useNotes, useFolders, useTags, useI18n } from "@/hooks";
 import {
   Card,
   CardContent,
@@ -16,136 +16,151 @@ import {
   CardTitle,
   LoadingScreen,
 } from "@/components/ui";
-import { useI18n } from "@/hooks";
+
+const STATS_SAMPLE_LIMIT = 200;
 
 export default function StatisticsPage() {
   const { t } = useI18n();
-  // Fetch active notes (not archived)
-  const { data: activeNotesData, isLoading: activeLoading } = useNotes({ limit: 5000 });
-  const { data: archivedNotesData, isLoading: archivedLoading } = useNotes({ limit: 5000, isArchived: true });
+  const { data: activeNotesData, isLoading: activeLoading } = useNotes({
+    limit: STATS_SAMPLE_LIMIT,
+  });
+  const { data: archivedNotesData, isLoading: archivedLoading } = useNotes({
+    limit: STATS_SAMPLE_LIMIT,
+    isArchived: true,
+  });
   const { data: folders, isLoading: foldersLoading } = useFolders();
   const { data: tags, isLoading: tagsLoading } = useTags();
 
-  const isLoading = activeLoading || archivedLoading || foldersLoading || tagsLoading;
+  const isLoading =
+    activeLoading || archivedLoading || foldersLoading || tagsLoading;
 
-  const activeNotes = activeNotesData?.notes || [];
-  const archivedNotesList = archivedNotesData?.notes || [];
-
-  // Use pagination.total for accurate counts
   const totalActiveNotes = activeNotesData?.pagination?.total || 0;
   const totalArchivedNotes = archivedNotesData?.pagination?.total || 0;
-
-  // Combine both for chart calculations
-  const allNotes = [...activeNotes, ...archivedNotesList];
-
   const totalNotes = totalActiveNotes + totalArchivedNotes;
-  const archivedNotes = totalArchivedNotes;
   const totalFolders = folders?.length || 0;
   const totalTags = tags?.length || 0;
 
-  // Calculate notes per folder
-  const notesPerFolder =
-    folders?.map((folder) => ({
-      name: folder.name,
-      count: folder.notesCount || 0,
-      color: folder.color,
-    })) || [];
+  const isSampled =
+    totalActiveNotes > STATS_SAMPLE_LIMIT ||
+    totalArchivedNotes > STATS_SAMPLE_LIMIT;
 
-  // Calculate notes per month for chart
-  const notesByMonth: Record<string, number> = {};
+  const notesByMonth = useMemo(() => {
+    const activeNotes = activeNotesData?.notes || [];
+    const archivedNotesList = archivedNotesData?.notes || [];
+    const allNotes = [...activeNotes, ...archivedNotesList];
 
-  // Initialize last 6 months
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date();
-    d.setMonth(d.getMonth() - i);
-    const monthKey = d.toLocaleDateString("vi-VN", {
-      month: "short",
-      year: "numeric",
-    });
-    notesByMonth[monthKey] = 0;
-  }
-
-  allNotes.forEach((note) => {
-    const noteDate = new Date(note.createdAt);
-    const monthKey = noteDate.toLocaleDateString("vi-VN", {
-      month: "short",
-      year: "numeric",
-    });
-    if (notesByMonth[monthKey] !== undefined) {
-      notesByMonth[monthKey]++;
+    const buckets: Record<string, number> = {};
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date();
+      d.setMonth(d.getMonth() - i);
+      const monthKey = d.toLocaleDateString("vi-VN", {
+        month: "short",
+        year: "numeric",
+      });
+      buckets[monthKey] = 0;
     }
-  });
+
+    for (const note of allNotes) {
+      const noteDate = new Date(note.createdAt);
+      const monthKey = noteDate.toLocaleDateString("vi-VN", {
+        month: "short",
+        year: "numeric",
+      });
+      if (buckets[monthKey] !== undefined) {
+        buckets[monthKey]++;
+      }
+    }
+
+    return buckets;
+  }, [activeNotesData?.notes, archivedNotesData?.notes]);
+
+  const sortedFolders = useMemo(() => {
+    if (!folders) return [];
+    return [...folders]
+      .map((folder) => ({
+        id: folder._id,
+        name: folder.name,
+        count: folder.notesCount || 0,
+        color: folder.color,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+  }, [folders]);
 
   const stats = [
     {
       label: t("app.notes"),
       value: totalNotes,
       icon: FileText,
-      color: "bg-blue-500",
+      bg: "#19c8b9",
     },
     {
       label: t("note.archive"),
-      value: archivedNotes,
+      value: totalArchivedNotes,
       icon: Archive,
-      color: "bg-gray-500",
+      bg: "#9a835a",
     },
     {
       label: t("app.folders"),
       value: totalFolders,
       icon: FolderOpen,
-      color: "bg-green-500",
+      bg: "#6fba2c",
     },
     {
       label: t("app.tags"),
       value: totalTags,
       icon: Tag,
-      color: "bg-purple-500",
+      bg: "#e59266",
     },
   ];
 
   const maxNoteCount = Math.max(...Object.values(notesByMonth), 1);
-  const maxFolderCount = Math.max(...notesPerFolder.map((f) => f.count), 1);
+  const maxFolderCount = Math.max(...sortedFolders.map((f) => f.count), 1);
 
   if (isLoading) {
-    return <LoadingScreen />;
+    return <LoadingScreen text={t("common.loading")} />;
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="p-4 md:p-6 max-w-6xl mx-auto space-y-6"
-    >
-      <div className="flex items-center gap-3 mb-6">
-        <BarChart3 className="h-8 w-8 text-primary" />
-        <h1 className="text-2xl md:text-3xl font-bold">{t("app.statistics")}</h1>
+    <div className="max-w-6xl mx-auto space-y-6 animate-animal-fade-up">
+      <div className="flex items-center gap-3">
+        <div className="p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)]">
+          <BarChart3 className="h-6 w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
+        </div>
+        <div>
+          <h1 className="text-2xl md:text-3xl font-extrabold text-[var(--animal-text)]">
+            {t("app.statistics")}
+          </h1>
+          {isSampled && (
+            <p className="text-xs text-[var(--animal-text-muted)]">
+              Biểu đồ theo tháng được tính trên {STATS_SAMPLE_LIMIT} ghi chú gần
+              nhất mỗi loại để tối ưu bộ nhớ.
+            </p>
+          )}
+        </div>
       </div>
 
-      {/* Overview Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.1 }}
-          >
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg ${stat.color}`}>
-                    <stat.icon className="h-5 w-5 text-white" />
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold">{stat.value}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {stat.label}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+      {/* Overview Stats - 4 cards aligned */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {stats.map((stat) => (
+          <Card key={stat.label} className="p-4 sm:p-5">
+            <div className="flex items-center gap-3">
+              <div
+                className="p-2.5 rounded-[14px] text-white shrink-0"
+                style={{ backgroundColor: stat.bg }}
+              >
+                <stat.icon className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-2xl font-black text-[var(--animal-text)] leading-none">
+                  {stat.value}
+                </p>
+                <p className="text-xs sm:text-sm font-semibold text-[var(--animal-text-muted)] mt-1 truncate">
+                  {stat.label}
+                </p>
+              </div>
+            </div>
+          </Card>
         ))}
       </div>
 
@@ -154,27 +169,25 @@ export default function StatisticsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Calendar className="h-5 w-5" />
+              <Calendar className="h-5 w-5 text-[var(--animal-primary)]" />
               Ghi chú theo tháng
             </CardTitle>
             <CardDescription>6 tháng gần đây</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               {Object.entries(notesByMonth).map(([month, count]) => (
                 <div key={month} className="flex items-center gap-3">
-                  <span className="text-sm w-24 text-muted-foreground">
+                  <span className="text-xs sm:text-sm font-semibold w-24 text-[var(--animal-text-muted)] shrink-0">
                     {month}
                   </span>
-                  <div className="flex-1 bg-muted rounded-full h-4 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${(count / maxNoteCount) * 100}%` }}
-                      transition={{ duration: 0.5 }}
-                      className="h-full bg-primary rounded-full"
+                  <div className="flex-1 bg-[var(--animal-bg-secondary)] border border-[var(--animal-border-subtle)] rounded-full h-4 overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--animal-primary)] rounded-full transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                      style={{ width: `${(count / maxNoteCount) * 100}%` }}
                     />
                   </div>
-                  <span className="text-sm font-medium w-8 text-right">
+                  <span className="text-sm font-bold w-8 text-right text-[var(--animal-text)]">
                     {count}
                   </span>
                 </div>
@@ -187,50 +200,45 @@ export default function StatisticsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <FolderOpen className="h-5 w-5" />
+              <FolderOpen className="h-5 w-5 text-[var(--animal-primary)]" />
               Ghi chú theo thư mục
             </CardTitle>
             <CardDescription>Top thư mục có nhiều ghi chú</CardDescription>
           </CardHeader>
           <CardContent>
-            {notesPerFolder.length > 0 ? (
-              <div className="space-y-3">
-                {notesPerFolder
-                  .sort((a, b) => b.count - a.count)
-                  .slice(0, 8)
-                  .map((folder) => (
-                    <div key={folder.name} className="flex items-center gap-3">
-                      <span
-                        className="text-sm w-24 truncate"
-                        title={folder.name}
-                      >
-                        {folder.name}
-                      </span>
-                      <div className="flex-1 bg-muted rounded-full h-4 overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{
-                            width: `${(folder.count / maxFolderCount) * 100}%`,
-                          }}
-                          transition={{ duration: 0.5 }}
-                          className="h-full rounded-full"
-                          style={{ backgroundColor: folder.color }}
-                        />
-                      </div>
-                      <span className="text-sm font-medium w-8 text-right">
-                        {folder.count}
-                      </span>
+            {sortedFolders.length > 0 ? (
+              <div className="space-y-3.5">
+                {sortedFolders.map((folder) => (
+                  <div key={folder.id} className="flex items-center gap-3">
+                    <span
+                      className="text-xs sm:text-sm font-semibold w-24 truncate text-[var(--animal-text-body)] shrink-0"
+                      title={folder.name}
+                    >
+                      {folder.name}
+                    </span>
+                    <div className="flex-1 bg-[var(--animal-bg-secondary)] border border-[var(--animal-border-subtle)] rounded-full h-4 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        style={{
+                          width: `${(folder.count / maxFolderCount) * 100}%`,
+                          backgroundColor: folder.color,
+                        }}
+                      />
                     </div>
-                  ))}
+                    <span className="text-sm font-bold w-8 text-right text-[var(--animal-text)]">
+                      {folder.count}
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : (
-              <p className="text-muted-foreground text-sm">
+              <p className="text-[var(--animal-text-muted)] text-sm">
                 Chưa có thư mục nào
               </p>
             )}
           </CardContent>
         </Card>
       </div>
-    </motion.div>
+    </div>
   );
 }

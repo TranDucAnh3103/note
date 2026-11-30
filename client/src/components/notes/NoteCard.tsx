@@ -1,6 +1,5 @@
-import { memo, useState } from "react";
+import { memo } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   Pin,
   Archive,
@@ -13,7 +12,13 @@ import {
   FileText,
 } from "lucide-react";
 import { Note } from "@/types";
-import { formatSmartDate, truncate, exportAsTxt, exportAsMd } from "@/utils";
+import {
+  formatSmartDate,
+  truncate,
+  exportAsTxt,
+  exportAsMd,
+  highlightTextNodes,
+} from "@/utils";
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "@/components/ui";
 import {
@@ -23,49 +28,10 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/DropdownMenu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/AlertDialog";
-import {
-  useTogglePin,
-  useToggleArchive,
-  useDeleteNote,
-  useCreateNote,
-} from "@/hooks";
-import { useNoteModalStore } from "@/store";
+import { useTogglePin, useToggleArchive, useCreateNote } from "@/hooks";
+import { useNoteModalStore, useDeleteNoteDialogStore } from "@/store";
 import { useSettingsStore } from "@/store/settingsStore";
 import toast from "react-hot-toast";
-
-// Highlight text helper
-const highlightText = (text: string, query?: string, color = "#fef08a") => {
-  if (!query || !text) return text;
-  const parts = text.split(
-    new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"),
-  );
-  return parts.map((part, i) =>
-    part.toLowerCase() === query.toLowerCase() ? (
-      <mark
-        key={i}
-        style={{
-          backgroundColor: color,
-          padding: "0 2px",
-          borderRadius: "2px",
-        }}
-      >
-        {part}
-      </mark>
-    ) : (
-      part
-    ),
-  );
-};
 
 interface NoteCardProps {
   note: Note;
@@ -82,14 +48,12 @@ const NoteCard = memo(function NoteCard({
 }: NoteCardProps) {
   const location = useLocation();
   const { openEditModal } = useNoteModalStore();
+  const { openDeleteDialog } = useDeleteNoteDialogStore();
   const { settings } = useSettingsStore();
   const togglePin = useTogglePin();
   const toggleArchive = useToggleArchive();
-  const deleteNote = useDeleteNote();
   const createNote = useCreateNote();
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
-  // Duplicate note
   const handleDuplicate = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -104,13 +68,11 @@ const NoteCard = memo(function NoteCard({
         tags: note.tags,
         color: note.color || undefined,
       });
-      toast.success("Đã nhân bản ghi chú");
     } catch {
-      toast.error("Không thể nhân bản ghi chú");
+      // Handled by mutation
     }
   };
 
-  // Copy to clipboard
   const handleCopy = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -122,14 +84,12 @@ const NoteCard = memo(function NoteCard({
     }
   };
 
-  // Export as TXT
   const handleExportTxt = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     exportAsTxt(note);
   };
 
-  // Export as MD
   const handleExportMd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -151,12 +111,7 @@ const NoteCard = memo(function NoteCard({
   const handleDelete = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setShowDeleteDialog(true);
-  };
-
-  const confirmDelete = () => {
-    deleteNote.mutate(note._id);
-    setShowDeleteDialog(false);
+    openDeleteDialog(note);
   };
 
   const handleEdit = (e: React.MouseEvent) => {
@@ -165,321 +120,285 @@ const NoteCard = memo(function NoteCard({
     openEditModal(note);
   };
 
-  const cardStyle = note.color ? { backgroundColor: note.color } : {};
+  const hasCustomColor = Boolean(note.color);
+  const cardStyle = note.color ? { backgroundColor: note.color } : undefined;
   const isActive = location.pathname === `/notes/${note._id}`;
+
+  const renderActionsMenu = (compact = false) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Thao tác cho ghi chú ${note.title}`}
+          className={cn(
+            "shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity",
+            hasCustomColor &&
+              "text-[#4a3520] hover:bg-black/10 hover:text-[#4a3520]",
+          )}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <MoreVertical className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem onClick={handleEdit}>
+          <Edit className="h-4 w-4 mr-2" />
+          Chỉnh sửa
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleTogglePin}>
+          <Pin className="h-4 w-4 mr-2" />
+          {note.isPinned ? "Bỏ ghim" : "Ghim"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleToggleArchive}>
+          <Archive className="h-4 w-4 mr-2" />
+          {note.isArchived ? "Bỏ lưu trữ" : "Lưu trữ"}
+        </DropdownMenuItem>
+        {!compact && onMoveToFolder && (
+          <DropdownMenuItem
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onMoveToFolder(note._id);
+            }}
+          >
+            <FolderInput className="h-4 w-4 mr-2" />
+            Di chuyển
+          </DropdownMenuItem>
+        )}
+        {!compact && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={handleDuplicate}>
+              <FileText className="h-4 w-4 mr-2" />
+              Nhân bản
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleCopy}>
+              <Copy className="h-4 w-4 mr-2" />
+              Sao chép
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportTxt}>
+              <Download className="h-4 w-4 mr-2" />
+              Tải TXT
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleExportMd}>
+              <Download className="h-4 w-4 mr-2" />
+              Tải Markdown
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={handleDelete}
+          className="text-[var(--animal-error)] focus:text-[var(--animal-error)] focus:bg-[var(--animal-error)]/10"
+        >
+          <Trash2 className="h-4 w-4 mr-2" />
+          Xóa
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   // Compact view
   if (viewMode === "compact") {
     return (
-      <>
-        {/* Delete confirmation dialog */}
-        <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Xóa ghi chú?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Bạn có chắc chắn muốn xóa "{note.title}"? Hành động này không
-                thể hoàn tác.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Hủy</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={confirmDelete}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                Xóa
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
-        <motion.div
-          initial={{ opacity: 0, x: -10 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 10 }}
-          transition={{ duration: 0.15 }}
+      <Link to={`/notes/${note._id}`} className="block">
+        <div
+          className={cn(
+            "group flex items-center gap-3 rounded-[18px] border-[1.5px] border-[var(--animal-border)]/70 bg-card px-4 py-3 transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] hover:-translate-y-0.5 hover:border-[var(--animal-border-hover)]",
+            isActive && "ring-2 ring-[var(--animal-primary)]",
+            hasCustomColor && "border-[#4a3520]/15",
+          )}
+          style={cardStyle}
         >
-          <Link to={`/notes/${note._id}`}>
-            <div
+          {note.isPinned && (
+            <Pin
               className={cn(
-                "group flex items-center gap-3 rounded-lg border bg-card p-3 transition-all hover:shadow-sm",
-                isActive && "ring-2 ring-primary",
-                note.color && "border-transparent",
+                "h-4 w-4 fill-current shrink-0",
+                hasCustomColor
+                  ? "text-[#794f27]"
+                  : "text-[var(--animal-primary)]",
               )}
-              style={cardStyle}
-            >
-              {/* Pin indicator */}
-              {note.isPinned && (
-                <Pin className="h-4 w-4 text-primary fill-current shrink-0" />
-              )}
+            />
+          )}
 
-              {/* Title */}
-              <h3
+          <h3
+            className={cn(
+              "font-bold text-sm flex-1 truncate",
+              hasCustomColor ? "text-[#4a3520]" : "text-[var(--animal-text)]",
+            )}
+          >
+            {highlightTextNodes(
+              note.title,
+              searchQuery,
+              settings.highlightColor,
+            )}
+          </h3>
+
+          <div className="hidden sm:flex gap-1.5 shrink-0">
+            {note.tags.slice(0, 2).map((tag) => (
+              <Badge
+                key={tag}
+                variant="secondary"
                 className={cn(
-                  "font-medium text-sm flex-1 truncate",
-                  note.color ? "text-gray-900" : "text-card-foreground",
+                  "text-xs",
+                  hasCustomColor &&
+                    "bg-white/65 text-[#4a3520] border-[#4a3520]/15",
                 )}
               >
-                {highlightText(
-                  note.title,
-                  searchQuery,
-                  settings.highlightColor,
-                )}
-              </h3>
+                {tag}
+              </Badge>
+            ))}
+          </div>
 
-              {/* Tags (max 2) */}
-              <div className="hidden sm:flex gap-1 shrink-0">
-                {note.tags.slice(0, 2).map((tag) => (
-                  <Badge key={tag} variant="secondary" className="text-xs">
-                    {tag}
-                  </Badge>
-                ))}
-              </div>
+          <span
+            className={cn(
+              "text-xs font-medium shrink-0",
+              hasCustomColor
+                ? "text-[#735b42]"
+                : "text-[var(--animal-text-muted)]",
+            )}
+          >
+            {formatSmartDate(note.updatedAt)}
+          </span>
 
-              {/* Date */}
-              <span
-                className={cn(
-                  "text-xs shrink-0",
-                  note.color ? "text-gray-500" : "text-muted-foreground",
-                )}
-              >
-                {formatSmartDate(note.updatedAt)}
-              </span>
-
-              {/* Actions menu */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <MoreVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={handleEdit}>
-                    <Edit className="h-4 w-4 mr-2" />
-                    Chỉnh sửa
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleTogglePin}>
-                    <Pin className="h-4 w-4 mr-2" />
-                    {note.isPinned ? "Bỏ ghim" : "Ghim"}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleToggleArchive}>
-                    <Archive className="h-4 w-4 mr-2" />
-                    {note.isArchived ? "Bỏ lưu trữ" : "Lưu trữ"}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={handleDelete}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Xóa
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </Link>
-        </motion.div>
-      </>
+          {renderActionsMenu(true)}
+        </div>
+      </Link>
     );
   }
 
-  // Grid view (default)
+  // Grid view (default) — Animal Island Card: NO box-shadow, rounded 20px, warm hover lift
   return (
-    <>
-      {/* Delete confirmation dialog */}
-      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Xóa ghi chú?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Bạn có chắc chắn muốn xóa "{note.title}"? Hành động này không thể
-              hoàn tác.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Hủy</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Xóa
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -20 }}
-        whileHover={{ scale: 1.02 }}
-        transition={{ duration: 0.2 }}
+    <Link to={`/notes/${note._id}`} className="block h-full">
+      <article
+        className={cn(
+          "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-4 transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] hover:-translate-y-0.5 hover:border-[var(--animal-border-hover)]",
+          isActive && "ring-2 ring-[var(--animal-primary)]",
+          hasCustomColor && "border-[#4a3520]/15",
+        )}
+        style={cardStyle}
       >
-        <Link to={`/notes/${note._id}`}>
+        {/* Pin indicator */}
+        {note.isPinned && (
           <div
-            className={cn(
-              "group relative rounded-lg border bg-card p-4 shadow-sm transition-all hover:shadow-md",
-              isActive && "ring-2 ring-primary",
-              note.color && "border-transparent",
-            )}
-            style={cardStyle}
+            aria-label="Đã ghim"
+            className="absolute -top-2 -right-2 rounded-full bg-[var(--animal-primary)] p-1.5 border-2 border-[var(--animal-bg)]"
           >
-            {/* Pin indicator */}
-            {note.isPinned && (
-              <div className="absolute -top-2 -right-2">
-                <div className="rounded-full bg-primary p-1.5 shadow-sm">
-                  <Pin className="h-3 w-3 text-primary-foreground fill-current" />
-                </div>
-              </div>
-            )}
+            <Pin className="h-3 w-3 text-white fill-current" />
+          </div>
+        )}
 
-            {/* Header */}
-            <div className="flex items-start justify-between mb-2">
-              <h3
-                className={cn(
-                  "font-semibold text-base line-clamp-2 flex-1 mr-2",
-                  note.color ? "text-gray-900" : "text-card-foreground",
-                )}
-              >
-                {highlightText(
-                  note.title,
-                  searchQuery,
-                  settings.highlightColor,
-                )}
-              </h3>
-
-              {/* Actions menu */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <MoreVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={handleEdit}>
-                    <Edit className="h-4 w-4 mr-2" />
-                    Chỉnh sửa
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleTogglePin}>
-                    <Pin className="h-4 w-4 mr-2" />
-                    {note.isPinned ? "Bỏ ghim" : "Ghim"}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleToggleArchive}>
-                    <Archive className="h-4 w-4 mr-2" />
-                    {note.isArchived ? "Bỏ lưu trữ" : "Lưu trữ"}
-                  </DropdownMenuItem>
-                  {onMoveToFolder && (
-                    <DropdownMenuItem
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onMoveToFolder(note._id);
-                      }}
-                    >
-                      <FolderInput className="h-4 w-4 mr-2" />
-                      Di chuyển
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleDuplicate}>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Nhân bản
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleCopy}>
-                    <Copy className="h-4 w-4 mr-2" />
-                    Sao chép
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportTxt}>
-                    <Download className="h-4 w-4 mr-2" />
-                    Tải TXT
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportMd}>
-                    <Download className="h-4 w-4 mr-2" />
-                    Tải Markdown
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={handleDelete}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Xóa
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            {/* Content preview */}
-            <p
+        <div>
+          {/* Header */}
+          <div className="flex items-start justify-between gap-2 mb-2">
+            <h3
               className={cn(
-                "text-sm mb-3 line-clamp-3",
-                note.color ? "text-gray-700" : "text-muted-foreground",
+                "font-bold text-base line-clamp-2 flex-1 leading-snug",
+                hasCustomColor
+                  ? "text-[#4a3520]"
+                  : "text-[var(--animal-text)]",
               )}
             >
-              {highlightText(
-                truncate(note.content || "Không có nội dung", 150),
+              {highlightTextNodes(
+                note.title,
                 searchQuery,
                 settings.highlightColor,
               )}
-            </p>
+            </h3>
 
-            {/* Footer */}
-            <div className="flex items-center justify-between">
-              {/* Tags */}
-              <div className="flex flex-wrap gap-1">
-                {note.tags.slice(0, 3).map((tag) => (
-                  <Badge key={tag} variant="secondary" className="text-xs">
-                    {tag}
-                  </Badge>
-                ))}
-                {note.tags.length > 3 && (
-                  <Badge variant="outline" className="text-xs">
-                    +{note.tags.length - 3}
-                  </Badge>
-                )}
-              </div>
+            {renderActionsMenu(false)}
+          </div>
 
-              {/* Date */}
-              <span
-                className={cn(
-                  "text-xs",
-                  note.color ? "text-gray-500" : "text-muted-foreground",
-                )}
-              >
-                {formatSmartDate(note.updatedAt)}
-              </span>
+          {/* Content preview */}
+          <p
+            className={cn(
+              "text-sm mb-3 line-clamp-3 leading-relaxed",
+              hasCustomColor
+                ? "text-[#614a32]"
+                : "text-[var(--animal-text-body)]",
+            )}
+          >
+            {highlightTextNodes(
+              truncate(note.content || "Không có nội dung", 150),
+              searchQuery,
+              settings.highlightColor,
+            )}
+          </p>
+        </div>
+
+        <div>
+          {/* Footer */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1 min-w-0">
+              {note.tags.slice(0, 3).map((tag) => (
+                <Badge
+                  key={tag}
+                  variant="secondary"
+                  className={cn(
+                    "text-xs max-w-[110px] truncate",
+                    hasCustomColor &&
+                      "bg-white/65 text-[#4a3520] border-[#4a3520]/15",
+                  )}
+                >
+                  {tag}
+                </Badge>
+              ))}
+              {note.tags.length > 3 && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-xs",
+                    hasCustomColor && "border-[#4a3520]/30 text-[#4a3520]",
+                  )}
+                >
+                  +{note.tags.length - 3}
+                </Badge>
+              )}
             </div>
 
-            {/* Folder badge */}
-            {note.folderId && typeof note.folderId === "object" && (
-              <div className="mt-2 pt-2 border-t border-current/10">
-                <span
-                  className="inline-flex items-center text-xs"
-                  style={{ color: note.folderId.color }}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full mr-1.5"
-                    style={{ backgroundColor: note.folderId.color }}
-                  />
-                  {note.folderId.name}
-                </span>
-              </div>
-            )}
+            <span
+              className={cn(
+                "text-xs font-medium shrink-0",
+                hasCustomColor
+                  ? "text-[#735b42]"
+                  : "text-[var(--animal-text-muted)]",
+              )}
+            >
+              {formatSmartDate(note.updatedAt)}
+            </span>
           </div>
-        </Link>
-      </motion.div>
-    </>
+
+          {/* Folder badge */}
+          {note.folderId && typeof note.folderId === "object" && (
+            <div
+              className={cn(
+                "mt-2.5 pt-2 border-t",
+                hasCustomColor
+                  ? "border-[#4a3520]/15"
+                  : "border-[var(--animal-border-subtle)]",
+              )}
+            >
+              <span
+                className="inline-flex items-center text-xs font-semibold"
+                style={{
+                  color: hasCustomColor ? "#4a3520" : note.folderId.color,
+                }}
+              >
+                <span
+                  className="w-2 h-2 rounded-full mr-1.5 shrink-0"
+                  style={{ backgroundColor: note.folderId.color }}
+                />
+                <span className="truncate">{note.folderId.name}</span>
+              </span>
+            </div>
+          )}
+        </div>
+      </article>
+    </Link>
   );
 });
 

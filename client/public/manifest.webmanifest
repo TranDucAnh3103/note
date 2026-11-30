@@ -1,0 +1,20 @@
+{
+  "name": "MemoStack",
+  "short_name": "MemoStack",
+  "description": "Ứng dụng quản lý ghi chú thông minh theo phong cách ấm áp, thân thiện với trợ lý AI",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8f8f0",
+  "theme_color": "#19c8b9",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/pwa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

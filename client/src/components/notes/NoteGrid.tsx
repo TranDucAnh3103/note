@@ -1,8 +1,8 @@
-import { AnimatePresence, motion } from "framer-motion";
 import { Note } from "@/types";
 import NoteCard from "./NoteCard";
-import { EmptyState } from "@/components/ui";
+import { EmptyState, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { useNoteModalStore } from "@/store";
 
 interface NoteGridProps {
   notes: Note[];
@@ -16,26 +16,26 @@ interface NoteGridProps {
 export default function NoteGrid({
   notes,
   isLoading,
-  emptyMessage = "No notes found",
+  emptyMessage = "Chưa có ghi chú nào",
   onMoveToFolder,
   viewMode = "grid",
   searchQuery,
 }: NoteGridProps) {
+  const { openCreateModal } = useNoteModalStore();
+
   const gridClass =
     viewMode === "compact"
-      ? "flex flex-col gap-2"
+      ? "flex flex-col gap-2.5"
       : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4";
 
   if (isLoading) {
     return (
       <div className={gridClass}>
         {Array.from({ length: 8 }).map((_, i) => (
-          <div
+          <Skeleton
             key={i}
-            className={cn(
-              "rounded-lg bg-muted animate-pulse",
-              viewMode === "compact" ? "h-16" : "h-48",
-            )}
+            variant="card"
+            className={cn(viewMode === "compact" ? "h-14" : "h-44")}
           />
         ))}
       </div>
@@ -45,13 +45,21 @@ export default function NoteGrid({
   if (notes.length === 0) {
     return (
       <EmptyState
+        icon={searchQuery ? "search" : "file"}
         title={emptyMessage}
-        description="Tạo ghi chú mới để bắt đầu."
+        description="Tạo ghi chú mới để bắt đầu lưu giữ ý tưởng của bạn."
+        action={
+          searchQuery
+            ? undefined
+            : {
+                label: "Tạo ghi chú mới",
+                onClick: () => openCreateModal(),
+              }
+        }
       />
     );
   }
 
-  // Separate pinned and unpinned notes
   const pinnedNotes = notes.filter((n) => n.isPinned);
   const unpinnedNotes = notes.filter((n) => !n.isPinned);
 
@@ -60,25 +68,23 @@ export default function NoteGrid({
       {/* Pinned notes */}
       {pinnedNotes.length > 0 && (
         <section>
-          <h2 className="text-sm font-semibold text-muted-foreground mb-4 flex items-center">
-            <span className="uppercase tracking-wider">Đã ghim</span>
-            <span className="ml-2 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs">
+          <h2 className="text-xs font-bold text-[var(--animal-text-muted)] mb-3.5 flex items-center gap-2 uppercase tracking-wider">
+            <span>Đã ghim</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] text-xs font-bold">
               {pinnedNotes.length}
             </span>
           </h2>
-          <motion.div className={gridClass} layout>
-            <AnimatePresence mode="popLayout">
-              {pinnedNotes.map((note) => (
-                <NoteCard
-                  key={note._id}
-                  note={note}
-                  onMoveToFolder={onMoveToFolder}
-                  viewMode={viewMode}
-                  searchQuery={searchQuery}
-                />
-              ))}
-            </AnimatePresence>
-          </motion.div>
+          <div className={gridClass}>
+            {pinnedNotes.map((note) => (
+              <NoteCard
+                key={note._id}
+                note={note}
+                onMoveToFolder={onMoveToFolder}
+                viewMode={viewMode}
+                searchQuery={searchQuery}
+              />
+            ))}
+          </div>
         </section>
       )}
 
@@ -86,23 +92,21 @@ export default function NoteGrid({
       {unpinnedNotes.length > 0 && (
         <section>
           {pinnedNotes.length > 0 && (
-            <h2 className="text-sm font-semibold text-muted-foreground mb-4 uppercase tracking-wider">
+            <h2 className="text-xs font-bold text-[var(--animal-text-muted)] mb-3.5 uppercase tracking-wider">
               Khác
             </h2>
           )}
-          <motion.div className={gridClass} layout>
-            <AnimatePresence mode="popLayout">
-              {unpinnedNotes.map((note) => (
-                <NoteCard
-                  key={note._id}
-                  note={note}
-                  onMoveToFolder={onMoveToFolder}
-                  viewMode={viewMode}
-                  searchQuery={searchQuery}
-                />
-              ))}
-            </AnimatePresence>
-          </motion.div>
+          <div className={gridClass}>
+            {unpinnedNotes.map((note) => (
+              <NoteCard
+                key={note._id}
+                note={note}
+                onMoveToFolder={onMoveToFolder}
+                viewMode={viewMode}
+                searchQuery={searchQuery}
+              />
+            ))}
+          </div>
         </section>
       )}
     </div>

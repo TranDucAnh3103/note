@@ -8,8 +8,8 @@ module.exports = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'default-refresh-secret-key',
   nodeEnv: process.env.NODE_ENV || 'development',
   email: {
-    user: process.env.EMAIL_USER || 'jonh',
-    pass: process.env.EMAIL_PASS || 'obmfifcvenlomxvh'
+    user: process.env.EMAIL_USER || '',
+    pass: process.env.EMAIL_PASS || ''
   },
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8080'],
   rateLimit: {

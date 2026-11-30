@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Upload, X, FileText } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -8,27 +8,80 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/Dialog";
-import { Button } from "@/components/ui";
+import { Button, Select, Label } from "@/components/ui";
 import { useImportModalStore } from "@/store";
 import { useFolders, useCreateNote } from "@/hooks";
 import { parseImportedFile } from "@/utils/importNote";
+import { cn } from "@/lib/utils";
+
+const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2MB
+const MAX_FILES_PER_BATCH = 20;
 
 export default function ImportNoteModal() {
   const { isOpen, targetFolderId, closeModal } = useImportModalStore();
   const { data: folders } = useFolders();
   const createNote = useCreateNote();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [files, setFiles] = useState<File[]>([]);
-  const [selectedFolderId, setSelectedFolderId] = useState<string>(targetFolderId || "");
+  const [selectedFolderId, setSelectedFolderId] = useState<string>("");
   const [isImporting, setIsImporting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Sync folder selection whenever modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedFolderId(targetFolderId || "");
+      setFiles([]);
+      setIsDragging(false);
+    }
+  }, [isOpen, targetFolderId]);
+
+  const appendValidFiles = (incoming: FileList | File[]) => {
+    const valid: File[] = [];
+    let rejectedCount = 0;
+
+    for (const file of Array.from(incoming)) {
+      const lower = file.name.toLowerCase();
+      const isSupported = lower.endsWith(".md") || lower.endsWith(".txt");
+      if (!isSupported || file.size > MAX_FILE_SIZE_BYTES) {
+        rejectedCount++;
+        continue;
+      }
+      valid.push(file);
+    }
+
+    if (rejectedCount > 0) {
+      toast.error(
+        "Chỉ hỗ trợ file .txt / .md dung lượng tối đa 2MB mỗi file.",
+      );
+    }
+
+    if (valid.length > 0) {
+      setFiles((prev) => {
+        const merged = [...prev, ...valid];
+        if (merged.length > MAX_FILES_PER_BATCH) {
+          toast.error(`Tối đa ${MAX_FILES_PER_BATCH} file mỗi lần nhập.`);
+          return merged.slice(0, MAX_FILES_PER_BATCH);
+        }
+        return merged;
+      });
+    }
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const newFiles = Array.from(e.target.files).filter(
-        (f) => f.name.endsWith(".md") || f.name.endsWith(".txt")
-      );
-      setFiles((prev) => [...prev, ...newFiles]);
+      appendValidFiles(e.target.files);
+    }
+    e.target.value = "";
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      appendValidFiles(e.dataTransfer.files);
     }
   };
 
@@ -37,10 +90,10 @@ export default function ImportNoteModal() {
   };
 
   const handleImport = async () => {
-    if (files.length === 0) return;
+    if (files.length === 0 || isImporting) return;
     setIsImporting(true);
     let successCount = 0;
-    
+
     try {
       for (const file of files) {
         const { title, content, tags } = await parseImportedFile(file);
@@ -52,11 +105,11 @@ export default function ImportNoteModal() {
         });
         successCount++;
       }
-      toast.success(`Đã import thành công ${successCount} ghi chú`);
+      toast.success(`Đã nhập thành công ${successCount} ghi chú`);
       setFiles([]);
       closeModal();
-    } catch (error) {
-      toast.error("Lỗi trong quá trình import");
+    } catch {
+      toast.error("Lỗi trong quá trình nhập ghi chú");
     } finally {
       setIsImporting(false);
     }
@@ -69,13 +122,15 @@ export default function ImportNoteModal() {
           <DialogTitle>Nhập ghi chú từ file</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <div className="space-y-4 py-2">
           <div>
-            <label className="text-sm font-medium mb-2 block">Thư mục đích</label>
-            <select
+            <Label htmlFor="import-folder" className="mb-2 block">
+              Thư mục đích
+            </Label>
+            <Select
+              id="import-folder"
               value={selectedFolderId}
               onChange={(e) => setSelectedFolderId(e.target.value)}
-              className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
             >
               <option value="">Không có thư mục</option>
               {folders?.map((folder) => (
@@ -83,17 +138,41 @@ export default function ImportNoteModal() {
                   {folder.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div
-            className="border-2 border-dashed rounded-lg p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-muted/50 transition-colors"
+            role="button"
+            tabIndex={0}
+            aria-label="Chọn hoặc kéo thả file .txt và .md"
             onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={cn(
+              "border-2 border-dashed rounded-[20px] p-7 flex flex-col items-center justify-center text-center cursor-pointer transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+              isDragging
+                ? "border-[var(--animal-primary)] bg-[var(--animal-primary-bg)]"
+                : "border-[var(--animal-border)] bg-[var(--animal-bg-input)]/50 hover:bg-[var(--animal-bg-secondary)]/60",
+            )}
           >
-            <Upload className="h-10 w-10 text-muted-foreground mb-4" />
-            <p className="text-sm font-medium">Nhấn hoặc kéo thả file vào đây</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Hỗ trợ file .txt và .md
+            <div className="rounded-full bg-[var(--animal-primary-bg)] p-3.5 mb-3">
+              <Upload className="h-7 w-7 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
+            </div>
+            <p className="text-sm font-bold text-[var(--animal-text)]">
+              Nhấn hoặc kéo thả file vào đây
+            </p>
+            <p className="text-xs text-[var(--animal-text-muted)] mt-1">
+              Hỗ trợ .txt và .md (tối đa 2MB/file, 20 file/lần)
             </p>
             <input
               type="file"
@@ -106,20 +185,22 @@ export default function ImportNoteModal() {
           </div>
 
           {files.length > 0 && (
-            <div className="space-y-2 max-h-[150px] overflow-y-auto pr-2">
-              <label className="text-sm font-medium">File đã chọn:</label>
+            <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1">
+              <Label className="block">File đã chọn ({files.length}):</Label>
               {files.map((file, index) => (
                 <div
                   key={`${file.name}-${index}`}
-                  className="flex items-center justify-between p-2 rounded-md bg-muted/50 text-sm"
+                  className="flex items-center justify-between px-3 py-2 rounded-[14px] bg-[var(--animal-bg-secondary)] text-sm"
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <FileText className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{file.name}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--animal-primary)]" />
+                    <span className="truncate font-medium">{file.name}</span>
                   </div>
                   <button
+                    type="button"
+                    aria-label={`Bỏ chọn ${file.name}`}
                     onClick={() => removeFile(index)}
-                    className="text-muted-foreground hover:text-destructive shrink-0"
+                    className="rounded-full p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-error)] hover:bg-black/5 shrink-0"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -137,7 +218,7 @@ export default function ImportNoteModal() {
             onClick={handleImport}
             disabled={files.length === 0 || isImporting}
           >
-            {isImporting ? "Đang xử lý..." : "Nhập (Import)"}
+            {isImporting ? "Đang xử lý..." : "Nhập ghi chú"}
           </Button>
         </DialogFooter>
       </DialogContent>

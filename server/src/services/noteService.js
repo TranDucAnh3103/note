@@ -1,5 +1,8 @@
 const Note = require('../models/Note');
 
+const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'title', 'order'];
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 class NoteService {
   async getAll(query = {}) {
     const { folderId, search, tag, isPinned, isArchived = false, isDeleted = false, page = 1, limit = 20, sort = 'createdAt', order = 'desc', userId } = query;
@@ -16,33 +19,41 @@ class NoteService {
     }
 
     if (search) {
+      const safeSearch = escapeRegex(search);
       filter.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { content: { $regex: search, $options: 'i' } },
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { content: { $regex: safeSearch, $options: 'i' } },
       ];
     }
 
+    const safeSortField = ALLOWED_SORT_FIELDS.includes(sort) ? sort : 'createdAt';
     const sortOptions = {};
-    sortOptions[sort] = order === 'asc' ? 1 : -1;
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    sortOptions[safeSortField] = order === 'asc' ? 1 : -1;
+
+    const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 200);
+    const skip = (currentPage - 1) * safeLimit;
 
     const [notes, total] = await Promise.all([
       Note.find(filter)
         .populate('folderId', 'name color')
         .sort(sortOptions)
         .skip(skip)
-        .limit(parseInt(limit))
+        .limit(safeLimit)
         .lean(),
       Note.countDocuments(filter),
     ]);
+
+    const totalPages = Math.ceil(total / safeLimit);
 
     return {
       notes,
       pagination: {
         total,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(total / parseInt(limit)),
+        page: currentPage,
+        limit: safeLimit,
+        totalPages,
+        hasMore: currentPage < totalPages,
       },
     };
   }
@@ -62,12 +73,19 @@ class NoteService {
   }
 
   async update(id, userId, data) {
-    if (data.tags) {
-      data.tags = data.tags.map(tag => tag.trim().toLowerCase()).filter(tag => tag.length > 0);
+    const allowedFields = ['title', 'content', 'folderId', 'tags', 'color', 'isPinned', 'isArchived', 'order'];
+    const safeUpdate = {};
+    for (const key of allowedFields) {
+      if (data[key] !== undefined) {
+        safeUpdate[key] = data[key];
+      }
+    }
+    if (Array.isArray(safeUpdate.tags)) {
+      safeUpdate.tags = safeUpdate.tags.map(tag => String(tag).trim().toLowerCase()).filter(tag => tag.length > 0);
     }
     const note = await Note.findOneAndUpdate(
       { _id: id, userId, deletedAt: null },
-      { $set: data },
+      { $set: safeUpdate },
       { new: true, runValidators: true }
     );
     if (!note) return null;

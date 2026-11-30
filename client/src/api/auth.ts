@@ -1,12 +1,28 @@
 import api from "./client";
 
 export const authApi = {
-  sendOtp: (data: any) => api.post("/auth/send-otp", data),
-  login: (data: any) => api.post("/auth/login", data),
-  register: (data: any) => api.post("/auth/register", data),
-  googleLogin: (credential: string) => api.post("/auth/google", { credential }),
+  sendOtp: (data: { email: string }) => api.post("/auth/send-otp", data),
+  login: (data: { email: string; password: string }) =>
+    api.post("/auth/login", data),
+  register: (data: {
+    username: string;
+    email: string;
+    password: string;
+    otp: string;
+  }) => api.post("/auth/register", data),
+  googleLogin: (credential: string) =>
+    api.post("/auth/google", { credential }),
+  linkGoogle: (credential: string) =>
+    api.post("/auth/google/link", { credential }),
+  logout: (refreshToken?: string | null) =>
+    api.post("/auth/logout", { refreshToken }),
   getMe: () => api.get("/auth/me"),
-  updateMe: (data: any) => api.put("/auth/me", data),
+  updateMe: (data: {
+    aiConfig?: { provider?: string; apiKey?: string; model?: string };
+  }) => api.put("/auth/me", data),
   getUsers: () => api.get("/auth/users"),
-  updateUser: (id: string, data: any) => api.put(`/auth/users/${id}`, data),
+  updateUser: (
+    id: string,
+    data: { role?: string; status?: string },
+  ) => api.put(`/auth/users/${id}`, data),
 };

@@ -3,17 +3,24 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground hover:bg-primary/80",
+          "border-transparent bg-[var(--animal-primary)] text-white hover:bg-[var(--animal-primary-hover)]",
         secondary:
-          "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)] text-[var(--animal-text)] hover:bg-[var(--animal-border-subtle)]",
+        soft:
+          "border-transparent bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
-        outline: "text-foreground",
+          "border-transparent bg-[var(--animal-error)] text-white hover:bg-[var(--animal-error-active)]",
+        success:
+          "border-transparent bg-[var(--animal-success)]/15 text-[var(--animal-success-active)] dark:text-[var(--animal-success)]",
+        warning:
+          "border-transparent bg-[var(--animal-warning)]/20 text-[var(--animal-text)]",
+        outline:
+          "border-[var(--animal-border)] text-[var(--animal-text-body)] bg-transparent",
       },
     },
     defaultVariants: {
@@ -42,11 +49,12 @@ function Badge({
       {onRemove && (
         <button
           type="button"
+          aria-label="Xóa thẻ"
           onClick={(e) => {
             e.stopPropagation();
             onRemove();
           }}
-          className="ml-1 -mr-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 p-0.5"
+          className="ml-1.5 -mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
         >
           <X className="h-3 w-3" />
         </button>
