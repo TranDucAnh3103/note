@@ -1,5 +1,5 @@
+import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Home,
   FileText,
@@ -28,6 +28,18 @@ export default function Sidebar() {
   const { user } = useAuthStore();
   const { t } = useI18n();
 
+  // Close mobile drawer on Escape key
+  useEffect(() => {
+    if (!isMobile || !isMobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeMobileSidebar();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isMobile, isMobileOpen, closeMobileSidebar]);
+
   const navItems = [
     { path: "/", label: t("app.home"), icon: Home },
     { path: "/notes", label: t("app.notes"), icon: FileText },
@@ -37,30 +49,48 @@ export default function Sidebar() {
   ];
 
   if (user?.role === "admin") {
-    navItems.push({ path: "/admin/users", label: "Quản lý Người dùng", icon: ShieldCheck });
+    navItems.push({
+      path: "/admin/users",
+      label: t("admin.users"),
+      icon: ShieldCheck,
+    });
   }
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      {/* Logo */}
-      <div className="flex items-center justify-between p-4 border-b">
-        <Link to="/" className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <FileText className="h-5 w-5 text-primary-foreground" />
+      {/* Brand Header */}
+      <div className="flex items-center justify-between px-4 py-3.5 border-b-[1.5px] border-[var(--animal-border-subtle)]">
+        <Link
+          to="/"
+          onClick={closeMobileSidebar}
+          className="flex items-center gap-2.5 min-w-0"
+        >
+          <div className="w-9 h-9 rounded-[14px] bg-[var(--animal-primary)] flex items-center justify-center shadow-[0_3px_0_0_var(--animal-shadow-btn)] shrink-0">
+            <FileText className="h-5 w-5 text-white" />
           </div>
-          <span className="font-bold text-xl">{settings.appName}</span>
+          <span className="font-extrabold text-xl tracking-tight text-[var(--animal-text)] truncate">
+            {settings.appName}
+          </span>
         </Link>
         {isMobile && (
-          <Button variant="ghost" size="icon" onClick={closeMobileSidebar}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Đóng menu"
+            onClick={closeMobileSidebar}
+          >
             <X className="h-5 w-5" />
           </Button>
         )}
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4">
+      <nav
+        aria-label="Điều hướng chính"
+        className="flex-1 overflow-y-auto overscroll-contain py-4 space-y-6"
+      >
         {/* Main nav */}
-        <div className="space-y-1 px-2 mb-6">
+        <div className="space-y-1.5 px-3">
           {navItems.map((item) => {
             const isActive = location.pathname === item.path;
             return (
@@ -69,49 +99,53 @@ export default function Sidebar() {
                 to={item.path}
                 onClick={closeMobileSidebar}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-sm font-medium",
+                  "flex items-center gap-3 px-4 py-2.5 rounded-full transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] text-sm font-semibold",
                   isActive
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-accent text-foreground",
+                    ? "bg-[var(--animal-primary)] text-white shadow-[var(--animal-shadow-sm)]"
+                    : "text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)] hover:text-[var(--animal-text)]",
                 )}
               >
-                <item.icon className="h-5 w-5" />
-                {item.label}
+                <item.icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}
         </div>
 
         {/* Folders */}
-        <div className="mb-6">
+        <div>
           <FolderList folders={folders || []} isLoading={foldersLoading} />
         </div>
 
         {/* Tags */}
         {tags && tags.length > 0 && (
-          <div className="px-2">
+          <div className="px-3">
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <span className="text-xs font-bold text-[var(--animal-text-muted)] uppercase tracking-wider">
                 {t("app.tags")}
               </span>
             </div>
-            <div className="flex flex-wrap gap-2 px-3">
-              {tags.slice(0, 10).map((tag) => (
-                <Link
-                  key={tag}
-                  to={`/tag/${tag}`}
-                  onClick={closeMobileSidebar}
-                  className={cn(
-                    "inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs transition-colors",
-                    location.pathname === `/tag/${tag}`
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-                  )}
-                >
-                  <Tag className="h-3 w-3" />
-                  {tag}
-                </Link>
-              ))}
+            <div className="flex flex-wrap gap-2 px-2">
+              {tags.slice(0, 12).map((tag) => {
+                const encodedTag = encodeURIComponent(tag);
+                const isTagActive = location.pathname === `/tag/${encodedTag}`;
+                return (
+                  <Link
+                    key={tag}
+                    to={`/tag/${encodedTag}`}
+                    onClick={closeMobileSidebar}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold transition-colors border",
+                      isTagActive
+                        ? "bg-[var(--animal-primary)] text-white border-transparent"
+                        : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)] border-[var(--animal-border-subtle)] hover:border-[var(--animal-border-hover)]",
+                    )}
+                  >
+                    <Tag className="h-3 w-3" />
+                    <span className="truncate max-w-[120px]">{tag}</span>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         )}
@@ -122,42 +156,38 @@ export default function Sidebar() {
   // Desktop sidebar
   if (!isMobile) {
     return (
-      <motion.aside
-        initial={false}
-        animate={{ width: isOpen ? 280 : 0 }}
-        className="h-screen border-r bg-card overflow-hidden flex-shrink-0"
+      <aside
+        className={cn(
+          "h-[100dvh] border-r-[1.5px] border-[var(--animal-border-subtle)] bg-card overflow-hidden flex-shrink-0 transition-[width] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]",
+          isOpen ? "w-[272px]" : "w-0 border-r-0",
+        )}
       >
-        <div className="w-[280px] h-full">{sidebarContent}</div>
-      </motion.aside>
+        <div className="w-[272px] h-full">{sidebarContent}</div>
+      </aside>
     );
   }
 
   // Mobile sidebar (drawer)
-  return (
-    <AnimatePresence>
-      {isMobileOpen && (
-        <>
-          {/* Backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={closeMobileSidebar}
-            className="fixed inset-0 bg-black/50 z-40 md:hidden"
-          />
+  if (!isMobileOpen) return null;
 
-          {/* Drawer */}
-          <motion.aside
-            initial={{ x: "-100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "-100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="fixed inset-y-0 left-0 w-[280px] bg-card z-50 md:hidden shadow-xl"
-          >
-            {sidebarContent}
-          </motion.aside>
-        </>
-      )}
-    </AnimatePresence>
+  return (
+    <div className="fixed inset-0 z-50 md:hidden">
+      {/* Backdrop */}
+      <div
+        aria-hidden="true"
+        onClick={closeMobileSidebar}
+        className="fixed inset-0 bg-[#2b2118]/55 backdrop-blur-[2px] animate-animal-fade-in"
+      />
+
+      {/* Drawer */}
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu điều hướng"
+        className="fixed inset-y-0 left-0 w-[min(290px,84vw)] bg-card border-r-2 border-[var(--animal-border)]/70 shadow-[var(--animal-shadow-lg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-slide-in-from-left"
+      >
+        {sidebarContent}
+      </aside>
+    </div>
   );
 }

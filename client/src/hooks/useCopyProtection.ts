@@ -1,56 +1,59 @@
 import { useEffect } from "react";
 
+const DEFAULT_ALLOWED_SELECTORS = [
+  ".note-content",
+  ".copyable",
+  "input",
+  "textarea",
+  "[contenteditable='true']",
+];
+
+const resolveTargetElement = (target: EventTarget | null): Element | null => {
+  if (!target) return null;
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+};
+
 /**
- * Hook để chặn copy và bôi đen nội dung trang, chỉ cho phép trong các vùng được phép
- * @param allowedSelectors - CSS selectors của các vùng được phép copy/select
+ * Bảo vệ copy ngoài vùng nội dung ghi chú/nhập liệu được phép,
+ * tránh gây lỗi trên Text node và không tạo lại listener mỗi lần render.
  */
 export const useCopyProtection = (
-  allowedSelectors: string[] = [
-    ".note-content",
-    ".copyable",
-    "input",
-    "textarea",
-  ],
+  allowedSelectors: string[] = DEFAULT_ALLOWED_SELECTORS,
 ) => {
+  const selectorsKey = allowedSelectors.join(",");
+
   useEffect(() => {
-    // Chặn copy
+    const selectors = selectorsKey ? selectorsKey.split(",") : [];
+
+    const isInsideAllowedArea = (target: EventTarget | null) => {
+      const element = resolveTargetElement(target);
+      if (!element) return false;
+      return selectors.some((selector) => element.closest(selector) !== null);
+    };
+
     const handleCopy = (e: ClipboardEvent) => {
-      const target = e.target as HTMLElement;
-      const isAllowed = allowedSelectors.some(
-        (selector) => target.closest(selector) !== null,
-      );
-
-      if (!isAllowed) {
+      if (!isInsideAllowedArea(e.target)) {
         e.preventDefault();
       }
     };
 
-    // Chặn bôi đen (selectstart)
     const handleSelectStart = (e: Event) => {
-      const target = e.target as HTMLElement;
-      const isAllowed = allowedSelectors.some(
-        (selector) => target.closest(selector) !== null,
-      );
-
-      if (!isAllowed) {
+      if (!isInsideAllowedArea(e.target)) {
         e.preventDefault();
       }
     };
 
-    // Style CSS để chặn user-select
     const style = document.createElement("style");
     style.id = "copy-protection-style";
     style.textContent = `
       body {
         -webkit-user-select: none;
-        -moz-user-select: none;
-        -ms-user-select: none;
         user-select: none;
       }
-      .note-content, .copyable, input, textarea {
+      .note-content, .copyable, input, textarea, [contenteditable='true'] {
         -webkit-user-select: text;
-        -moz-user-select: text;
-        -ms-user-select: text;
         user-select: text;
       }
     `;
@@ -62,12 +65,9 @@ export const useCopyProtection = (
     return () => {
       document.removeEventListener("copy", handleCopy);
       document.removeEventListener("selectstart", handleSelectStart);
-      const existingStyle = document.getElementById("copy-protection-style");
-      if (existingStyle) {
-        existingStyle.remove();
-      }
+      style.remove();
     };
-  }, [allowedSelectors]);
+  }, [selectorsKey]);
 };
 
 export default useCopyProtection;

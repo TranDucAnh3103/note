@@ -1,9 +1,12 @@
-export { Button } from "./Button";
+export { Button, buttonVariants } from "./Button";
 export { Input } from "./Input";
 export { Textarea } from "./Textarea";
-export { Badge } from "./Badge";
+export { Select } from "./Select";
+export { Badge, badgeVariants } from "./Badge";
 export { Label } from "./Label";
 export { Switch } from "./Switch";
+export { Skeleton } from "./Skeleton";
+export { Pagination } from "./Pagination";
 export * from "./Card";
 export * from "./Dialog";
 export * from "./DropdownMenu";

@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light;
+
+  /* Animal Island Typography */
+  --animal-font: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Animal Island Primary (Mint Teal) */
+  --animal-primary: #19c8b9;
+  --animal-primary-hover: #3dd4c6;
+  --animal-primary-active: #11a89b;
+  --animal-primary-bg: #e6f9f6;
+
+  /* Animal Island Warm Text (Never pure black #000/#111) */
+  --animal-text: #794f27;
+  --animal-text-body: #725d42;
+  --animal-text-secondary: #9f927d;
+  --animal-text-muted: #8a7b66;
+  --animal-text-disabled: #c4b89e;
+
+  /* Animal Island Warm Parchment Backgrounds */
+  --animal-bg: #f8f8f0;
+  --animal-bg-content: #f7f3df;
+  --animal-bg-secondary: #f0e8d8;
+  --animal-bg-input: #fffbe7;
+  --animal-bg-disabled: #ece8dc;
+
+  /* Animal Island Sand Borders */
+  --animal-border: #c4b89e;
+  --animal-border-hover: #a89878;
+  --animal-border-subtle: #e2d7c2;
+
+  /* Animal Island Focus & Selection */
+  --animal-focus-yellow: #ffcc00;
+  --animal-focus-yellow-dark: #e0b800;
+  --animal-selection-bg: #e9c46a;
+  --animal-selection-fg: #2b2620;
+
+  /* Animal Island Semantic Status */
+  --animal-success: #6fba2c;
+  --animal-success-active: #5a9e1e;
+  --animal-warning: #f5c31c;
+  --animal-error: #e05a5a;
+  --animal-error-active: #c94444;
+
+  /* Animal Island Radii */
+  --animal-radius-sm: 12px;
+  --animal-radius: 18px;
+  --animal-radius-card: 20px;
+  --animal-radius-lg: 24px;
+  --animal-radius-pill: 50px;
+
+  /* Animal Island Warm Shadows */
+  --animal-shadow-btn: #bdaea0;
+  --animal-shadow-btn-danger: #c94444;
+  --animal-shadow-input: #d4c9b4;
+  --animal-shadow-sm: 0 2px 4px 0 rgba(61, 52, 40, 0.06);
+  --animal-shadow-base: 0 3px 10px 0 rgba(61, 52, 40, 0.1);
+  --animal-shadow-lg: 0 8px 24px 0 rgba(61, 52, 40, 0.14);
+
+  /* Motion */
+  --animal-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --animal-duration-fast: 0.15s;
+  --animal-duration: 0.25s;
+  --animal-duration-slow: 0.35s;
+
+  /* Scrollbar */
+  --animal-scrollbar-track: #f0e8d8;
+  --animal-scrollbar-thumb: #c4b89e;
+
+  /* Tailwind Semantic Bridge (Light) */
+  --background: 60 33% 96%;
+  --foreground: 29 51% 31%;
+  --card: 50 60% 92%;
+  --card-foreground: 34 27% 35%;
+  --popover: 50 60% 92%;
+  --popover-foreground: 29 51% 31%;
+  --primary: 175 78% 44%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 40 46% 89%;
+  --secondary-foreground: 29 51% 31%;
+  --muted: 40 46% 89%;
+  --muted-foreground: 35 15% 47%;
+  --accent: 40 46% 89%;
+  --accent-foreground: 29 51% 31%;
+  --destructive: 0 68% 62%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 41 25% 69%;
+  --input: 50 100% 95%;
+  --ring: 175 78% 44%;
+  --radius: 1.125rem;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Warm Espresso Dark Palette (No pure black #000/#111 or cold gray) */
+  --animal-primary: #28d6c7;
+  --animal-primary-hover: #4be2d5;
+  --animal-primary-active: #19b5a7;
+  --animal-primary-bg: #183633;
+
+  --animal-text: #f4ebd9;
+  --animal-text-body: #e2d6c3;
+  --animal-text-secondary: #b5a690;
+  --animal-text-muted: #a0907a;
+  --animal-text-disabled: #6d6153;
+
+  --animal-bg: #1e1a16;
+  --animal-bg-content: #28221c;
+  --animal-bg-secondary: #332b23;
+  --animal-bg-input: #221d18;
+  --animal-bg-disabled: #2c251f;
+
+  --animal-border: #4a3f34;
+  --animal-border-hover: #675849;
+  --animal-border-subtle: #3a3128;
+
+  --animal-focus-yellow: #ffd43b;
+  --animal-focus-yellow-dark: #e6b800;
+  --animal-selection-bg: #e9c46a;
+  --animal-selection-fg: #2b2620;
+
+  --animal-success: #82cc41;
+  --animal-success-active: #68aa2e;
+  --animal-warning: #f7ce45;
+  --animal-error: #ea6b6b;
+  --animal-error-active: #c94444;
+
+  --animal-shadow-btn: #110e0b;
+  --animal-shadow-btn-danger: #8f2a2a;
+  --animal-shadow-input: #14110e;
+  --animal-shadow-sm: 0 2px 6px 0 rgba(14, 10, 7, 0.35);
+  --animal-shadow-base: 0 4px 12px 0 rgba(14, 10, 7, 0.42);
+  --animal-shadow-lg: 0 10px 28px 0 rgba(14, 10, 7, 0.52);
+
+  --animal-scrollbar-track: #28221c;
+  --animal-scrollbar-thumb: #594b3e;
+
+  /* Tailwind Semantic Bridge (Dark) */
+  --background: 30 15% 10%;
+  --foreground: 40 54% 90%;
+  --card: 30 17% 13%;
+  --card-foreground: 38 35% 83%;
+  --popover: 30 17% 13%;
+  --popover-foreground: 40 54% 90%;
+  --primary: 175 69% 50%;
+  --primary-foreground: 30 15% 10%;
+  --secondary: 30 19% 17%;
+  --secondary-foreground: 40 54% 90%;
+  --muted: 30 19% 17%;
+  --muted-foreground: 36 19% 64%;
+  --accent: 30 19% 17%;
+  --accent-foreground: 40 54% 90%;
+  --destructive: 0 75% 67%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 30 17% 25%;
+  --input: 30 17% 11%;
+  --ring: 175 69% 50%;
+}

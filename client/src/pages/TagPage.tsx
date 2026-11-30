@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
 import { Tag, Trash2, Edit, AlertTriangle } from "lucide-react";
-import { useNotes, useTags, useDeleteTag, useRenameTag } from "@/hooks";
+import {
+  useNotes,
+  useTags,
+  useDeleteTag,
+  useRenameTag,
+  useI18n,
+} from "@/hooks";
 import { useSearchStore } from "@/store";
 import { NoteGrid } from "@/components/notes";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Label, Pagination } from "@/components/ui";
 import {
   Dialog,
   DialogContent,
@@ -14,24 +19,35 @@ import {
   DialogFooter,
 } from "@/components/ui/Dialog";
 
+const PAGE_SIZE = 24;
+
 export default function TagPage() {
-  const { tag } = useParams<{ tag: string }>();
+  const { tag: rawTag } = useParams<{ tag: string }>();
+  const tag = rawTag ? decodeURIComponent(rawTag) : "";
   const navigate = useNavigate();
   const { searchQuery, selectedSort } = useSearchStore();
   const { data: allTags } = useTags();
   const deleteTag = useDeleteTag();
   const renameTag = useRenameTag();
+  const { t } = useI18n();
 
+  const [page, setPage] = useState(1);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showRenameDialog, setShowRenameDialog] = useState(false);
-  const [newTagName, setNewTagName] = useState(tag || "");
+  const [newTagName, setNewTagName] = useState(tag);
+
+  useEffect(() => {
+    setPage(1);
+    setNewTagName(tag);
+  }, [tag, searchQuery, selectedSort.value, selectedSort.order]);
 
   const { data: notesData, isLoading } = useNotes({
     tag,
     search: searchQuery || undefined,
     sort: selectedSort.value,
     order: selectedSort.order,
-    limit: 100,
+    page,
+    limit: PAGE_SIZE,
   });
 
   const notes = notesData?.notes || [];
@@ -43,59 +59,52 @@ export default function TagPage() {
       await deleteTag.mutateAsync(tag);
       navigate("/notes");
     } catch {
-      // Error handled by mutation
+      // Handled by mutation
     }
   };
 
-  const handleRenameTag = async () => {
-    if (!tag || !newTagName.trim() || newTagName === tag) return;
-
-    // Check if new tag name already exists
-    if (allTags?.includes(newTagName.toLowerCase())) {
-      // Will merge with existing tag
-    }
+  const handleRenameTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newTagName.trim();
+    if (!tag || !trimmed || trimmed === tag) return;
 
     try {
-      await renameTag.mutateAsync({ oldTag: tag, newTag: newTagName.trim() });
+      await renameTag.mutateAsync({ oldTag: tag, newTag: trimmed });
       setShowRenameDialog(false);
-      navigate(`/tag/${encodeURIComponent(newTagName.trim().toLowerCase())}`);
+      navigate(`/tag/${encodeURIComponent(trimmed.toLowerCase())}`);
     } catch {
-      // Error handled by mutation
+      // Handled by mutation
     }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex items-center justify-between"
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className="p-2 rounded-lg"
-            style={{ backgroundColor: "#8b5cf620" }}
-          >
-            <Tag className="h-6 w-6" style={{ color: "#8b5cf6" }} />
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)] shrink-0">
+            <Tag className="h-6 w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold">#{tag}</h1>
-            <p className="text-muted-foreground text-sm">
-              {total} {total === 1 ? "ghi chú" : "ghi chú"}
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
+              #{tag}
+            </h1>
+            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)]">
+              {total} {t("notes.count")}
             </p>
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0">
           <Button
             variant="outline"
             size="sm"
+            aria-label="Đổi tên thẻ"
             onClick={() => {
-              setNewTagName(tag || "");
+              setNewTagName(tag);
               setShowRenameDialog(true);
             }}
-            className="gap-2"
+            className="gap-1.5"
           >
             <Edit className="h-4 w-4" />
             <span className="hidden sm:inline">Đổi tên</span>
@@ -103,32 +112,41 @@ export default function TagPage() {
           <Button
             variant="destructive"
             size="sm"
+            aria-label="Xóa thẻ"
             onClick={() => setShowDeleteDialog(true)}
-            className="gap-2"
+            className="gap-1.5"
           >
             <Trash2 className="h-4 w-4" />
             <span className="hidden sm:inline">Xóa thẻ</span>
           </Button>
         </div>
-      </motion.div>
+      </div>
 
       {/* Notes grid */}
       <NoteGrid
         notes={notes}
         isLoading={isLoading}
+        searchQuery={searchQuery}
         emptyMessage={`Không có ghi chú nào với thẻ #${tag}`}
+      />
+
+      <Pagination
+        total={total}
+        page={page}
+        pageSize={PAGE_SIZE}
+        onPageChange={(nextPage) => setPage(nextPage)}
       />
 
       {/* Delete confirmation dialog */}
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
+            <DialogTitle className="flex items-center gap-2 text-[var(--animal-error)]">
               <AlertTriangle className="h-5 w-5" />
               Xóa thẻ #{tag}?
             </DialogTitle>
           </DialogHeader>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-[var(--animal-text-body)]">
             Thẻ này sẽ bị xóa khỏi tất cả {total} ghi chú. Hành động này không
             thể hoàn tác.
           </p>
@@ -137,7 +155,7 @@ export default function TagPage() {
               variant="outline"
               onClick={() => setShowDeleteDialog(false)}
             >
-              Hủy
+              {t("common.cancel")}
             </Button>
             <Button
               variant="destructive"
@@ -155,43 +173,47 @@ export default function TagPage() {
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Edit className="h-5 w-5" />
+              <Edit className="h-5 w-5 text-[var(--animal-primary)]" />
               Đổi tên thẻ #{tag}
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4">
+          <form onSubmit={handleRenameTag} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Tên thẻ mới</label>
+              <Label htmlFor="rename-tag-input">Tên thẻ mới</Label>
               <Input
+                id="rename-tag-input"
                 value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
                 placeholder="Nhập tên thẻ mới"
                 autoFocus
               />
-              {allTags?.includes(newTagName.toLowerCase()) &&
-                newTagName.toLowerCase() !== tag?.toLowerCase() && (
-                  <p className="text-xs text-amber-500">
+              {allTags?.includes(newTagName.trim().toLowerCase()) &&
+                newTagName.trim().toLowerCase() !== tag.toLowerCase() && (
+                  <p className="text-xs font-semibold text-[#b8860b] dark:text-[var(--animal-warning)]">
                     Thẻ này đã tồn tại. Các ghi chú sẽ được gộp vào thẻ hiện có.
                   </p>
                 )}
             </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowRenameDialog(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              onClick={handleRenameTag}
-              disabled={
-                renameTag.isPending || !newTagName.trim() || newTagName === tag
-              }
-            >
-              {renameTag.isPending ? "Đang lưu..." : "Đổi tên"}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowRenameDialog(false)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  renameTag.isPending ||
+                  !newTagName.trim() ||
+                  newTagName.trim() === tag
+                }
+              >
+                {renameTag.isPending ? "Đang lưu..." : "Đổi tên"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

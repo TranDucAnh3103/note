@@ -1,10 +1,26 @@
-import React from "react";
-import { motion } from "framer-motion";
-import { Settings, Keyboard, Info, RotateCcw, Eye, Save, Sparkles, Trash2 } from "lucide-react";
-import { useSettingsStore, useI18n } from "../hooks";
+import React, { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Settings,
+  Keyboard,
+  Info,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Save,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import {
+  useSettingsStore,
+  useI18n,
+  NOTES_QUERY_KEY,
+  FOLDERS_QUERY_KEY,
+} from "../hooks";
 import {
   Input,
   Textarea,
+  Select,
   Button,
   Switch,
   Label,
@@ -14,36 +30,99 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/ui/AlertDialog";
 import toast from "react-hot-toast";
-
-
-
 import { useAuthStore } from "../store/authStore";
 import { authApi } from "../api/auth";
+import { cn } from "@/lib/utils";
 
 const SettingsPage = () => {
+  const queryClient = useQueryClient();
   const { settings, updateSettings, resetSettings } = useSettingsStore();
   const { user, updateAuth } = useAuthStore();
   const { t } = useI18n();
-  
-  // Throttle AI Config update to avoid too many requests while typing
-  const handleUpdateAiConfig = async (key: string, value: string) => {
-    if (!user) return;
-    
-    // Optimistic update in UI
-    const newUser = {
-      ...user,
-      aiConfig: {
-        ...(user.aiConfig || {}),
-        [key]: value
-      }
-    };
-    updateAuth(newUser);
 
+  const [editingShortcut, setEditingShortcut] = useState<string | null>(null);
+  const [tempLanguage, setTempLanguage] = useState<"vi" | "en">(
+    settings.language,
+  );
+  const [autoSaveInput, setAutoSaveInput] = useState<string>(
+    String(Math.max(30, Math.round((settings.autoSaveDelay || 30000) / 1000))),
+  );
+
+  // Local AI config state (avoids firing API request on every keystroke)
+  const [aiProvider, setAiProvider] = useState<string>(
+    user?.aiConfig?.provider || "default",
+  );
+  const [aiApiKey, setAiApiKey] = useState<string>(
+    user?.aiConfig?.apiKey || "",
+  );
+  const [aiModel, setAiModel] = useState<string>(user?.aiConfig?.model || "");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [isSavingAi, setIsSavingAi] = useState(false);
+
+  const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
+  const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
+
+  useEffect(() => {
+    setTempLanguage(settings.language);
+  }, [settings.language]);
+
+  useEffect(() => {
+    setAutoSaveInput(
+      String(
+        Math.max(30, Math.round((settings.autoSaveDelay || 30000) / 1000)),
+      ),
+    );
+  }, [settings.autoSaveDelay]);
+
+  useEffect(() => {
+    if (user?.aiConfig) {
+      setAiProvider(user.aiConfig.provider || "default");
+      setAiApiKey(user.aiConfig.apiKey || "");
+      setAiModel(user.aiConfig.model || "");
+    }
+  }, [user?.aiConfig]);
+
+  const handleSaveAiConfig = async () => {
+    if (!user || isSavingAi) return;
+    setIsSavingAi(true);
     try {
-      await authApi.updateMe({ aiConfig: { [key]: value } });
-    } catch (e) {
-      toast.error('Lỗi khi lưu cấu hình AI');
+      const payload: { provider?: string; apiKey?: string; model?: string } =
+        {
+          provider: aiProvider,
+          model: aiModel.trim(),
+        };
+      if (aiProvider !== "default" && aiApiKey.trim()) {
+        payload.apiKey = aiApiKey.trim();
+      }
+      await authApi.updateMe({ aiConfig: payload });
+      updateAuth({
+        ...user,
+        aiConfig: {
+          ...user.aiConfig,
+          provider: aiProvider,
+          model: aiModel.trim(),
+          apiKey: payload.apiKey,
+          hasApiKey: Boolean(
+            payload.apiKey || user.aiConfig?.hasApiKey,
+          ),
+        },
+      });
+      toast.success("Đã lưu cấu hình AI");
+    } catch {
+      toast.error("Lỗi khi lưu cấu hình AI");
+    } finally {
+      setIsSavingAi(false);
     }
   };
 
@@ -52,21 +131,85 @@ const SettingsPage = () => {
     toast.success("Đã khôi phục cài đặt mặc định");
   };
 
-  const [editingShortcut, setEditingShortcut] = React.useState<string | null>(null);
-  const [tempLanguage, setTempLanguage] = React.useState<"vi" | "en">(settings.language);
+  const commitAutoSaveDelay = (rawValue: string) => {
+    const parsed = Number(rawValue);
+    const clampedSeconds = Number.isFinite(parsed)
+      ? Math.min(3600, Math.max(30, Math.round(parsed)))
+      : 30;
+    setAutoSaveInput(String(clampedSeconds));
+    updateSettings({ autoSaveDelay: clampedSeconds * 1000 });
+  };
+
+  const handleEmptyTrash = async () => {
+    if (isEmptyingTrash) return;
+    setIsEmptyingTrash(true);
+    try {
+      const { noteApi } = await import("@/api");
+      await noteApi.emptyTrash();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY }),
+      ]);
+      toast.success(t("settings.trash_empty"));
+      setShowEmptyTrashDialog(false);
+    } catch {
+      toast.error(t("settings.trash_error"));
+    } finally {
+      setIsEmptyingTrash(false);
+    }
+  };
 
   const keyboardShortcuts = [
-    { id: "CREATE_NOTE", key: settings.shortcuts?.CREATE_NOTE || "Alt+N", description: "Tạo ghi chú mới", category: "Ghi chú" },
-    { id: "SEARCH", key: settings.shortcuts?.SEARCH || "Alt+F", description: "Mở tìm kiếm", category: "Tìm kiếm" },
-    { id: "TOGGLE_SIDEBAR", key: settings.shortcuts?.TOGGLE_SIDEBAR || "Alt+B", description: "Mở/đóng sidebar", category: "Giao diện" },
-    { id: "TOGGLE_THEME", key: settings.shortcuts?.TOGGLE_THEME || "Alt+D", description: "Chuyển đổi chế độ sáng/tối", category: "Giao diện" },
-    { id: "IMPORT", key: settings.shortcuts?.IMPORT || "Alt+I", description: "Nhập file", category: "Ghi chú" },
-    { id: "GO_HOME", key: settings.shortcuts?.GO_HOME || "Alt+H", description: "Về trang chủ", category: "Điều hướng" },
-    { id: "ESCAPE", key: "Escape", description: "Đóng modal/hộp thoại", category: "Điều hướng" },
-    { id: "ENTER", key: "Enter", description: "Thêm tag (trong ô nhập tag)", category: "Ghi chú" },
+    {
+      id: "CREATE_NOTE",
+      key: settings.shortcuts?.CREATE_NOTE || "Alt+N",
+      description: "Tạo ghi chú mới",
+      category: "Ghi chú",
+    },
+    {
+      id: "SEARCH",
+      key: settings.shortcuts?.SEARCH || "Alt+F",
+      description: "Mở tìm kiếm",
+      category: "Tìm kiếm",
+    },
+    {
+      id: "TOGGLE_SIDEBAR",
+      key: settings.shortcuts?.TOGGLE_SIDEBAR || "Alt+B",
+      description: "Mở/đóng sidebar",
+      category: "Giao diện",
+    },
+    {
+      id: "TOGGLE_THEME",
+      key: settings.shortcuts?.TOGGLE_THEME || "Alt+D",
+      description: "Chuyển đổi chế độ sáng/tối",
+      category: "Giao diện",
+    },
+    {
+      id: "IMPORT",
+      key: settings.shortcuts?.IMPORT || "Alt+I",
+      description: "Nhập file",
+      category: "Ghi chú",
+    },
+    {
+      id: "GO_HOME",
+      key: settings.shortcuts?.GO_HOME || "Alt+H",
+      description: "Về trang chủ",
+      category: "Điều hướng",
+    },
+    {
+      id: "ESCAPE",
+      key: "Escape",
+      description: "Đóng modal/hộp thoại",
+      category: "Điều hướng",
+    },
+    {
+      id: "ENTER",
+      key: "Enter",
+      description: "Thêm tag (trong ô nhập tag)",
+      category: "Ghi chú",
+    },
   ];
 
-  // Group shortcuts by category
   const groupedShortcuts = keyboardShortcuts.reduce(
     (acc, shortcut) => {
       if (!acc[shortcut.category]) {
@@ -79,7 +222,7 @@ const SettingsPage = () => {
   );
 
   const handleShortcutKeyDown = (id: string, e: React.KeyboardEvent) => {
-    if (id === "ESCAPE" || id === "ENTER") return; // Non-editable
+    if (id === "ESCAPE" || id === "ENTER") return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -88,7 +231,6 @@ const SettingsPage = () => {
       return;
     }
 
-    // Require a modifier and a main key
     const modifiers = [];
     if (e.ctrlKey) modifiers.push("Ctrl");
     if (e.altKey) modifiers.push("Alt");
@@ -102,8 +244,8 @@ const SettingsPage = () => {
       updateSettings({
         shortcuts: {
           ...settings.shortcuts,
-          [id]: newShortcut
-        }
+          [id]: newShortcut,
+        },
       });
       setEditingShortcut(null);
       toast.success("Đã cập nhật phím tắt");
@@ -111,36 +253,67 @@ const SettingsPage = () => {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="p-4 md:p-6 max-w-4xl mx-auto space-y-6"
-    >
-      <div className="flex items-center gap-3 mb-6">
-        <Settings className="h-8 w-8 text-primary" />
-        <h1 className="text-2xl md:text-3xl font-bold">{t("app.settings")}</h1>
+    <div className="max-w-4xl mx-auto space-y-6 animate-animal-fade-up">
+      <AlertDialog
+        open={showEmptyTrashDialog}
+        onOpenChange={setShowEmptyTrashDialog}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Dọn sạch thùng rác?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tất cả ghi chú trong thùng rác sẽ bị xóa vĩnh viễn và không thể
+              khôi phục.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isEmptyingTrash}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleEmptyTrash}
+              disabled={isEmptyingTrash}
+              className="bg-[var(--animal-error)] hover:bg-[#eb6d6d] shadow-[0_4px_0_0_var(--animal-shadow-btn-danger)]"
+            >
+              {isEmptyingTrash ? "Đang dọn..." : t("settings.empty_trash")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <div className="flex items-center gap-3">
+        <div className="p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)]">
+          <Settings className="h-6 w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
+        </div>
+        <h1 className="text-2xl md:text-3xl font-extrabold text-[var(--animal-text)]">
+          {t("app.settings")}
+        </h1>
       </div>
 
       {/* Account Settings */}
-      <Card className="border-destructive/20">
+      <Card className="border-[var(--animal-error)]/30">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Settings className="h-5 w-5" />
+            <Settings className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.account")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.account_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.account_desc")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center">
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
             {!user?.googleId && (
-              <Button variant="outline" className="gap-2 w-full md:w-auto" onClick={() => toast(t("settings.link_google_dev"))}>
+              <Button
+                variant="outline"
+                onClick={() => toast(t("settings.link_google_dev"))}
+              >
                 {t("settings.link_google")}
               </Button>
             )}
-            
-            <Button variant="destructive" className="gap-2 w-full md:w-auto" onClick={() => toast(t("settings.delete_account_dev"))}>
+
+            <Button
+              variant="destructive"
+              onClick={() => toast(t("settings.delete_account_dev"))}
+            >
               {t("settings.delete_account")}
             </Button>
           </div>
@@ -151,21 +324,19 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Info className="h-5 w-5" />
+            <Info className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.app")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.app_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.app_desc")}</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5">
           <div className="space-y-2">
             <Label htmlFor="appName">{t("settings.app_name")}</Label>
             <Input
               id="appName"
               value={settings.appName}
               onChange={(e) => updateSettings({ appName: e.target.value })}
-              placeholder="NoteSYS"
+              placeholder="MemoStack"
               className="max-w-md"
             />
           </div>
@@ -184,7 +355,7 @@ const SettingsPage = () => {
             />
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-3">
             <Switch
               id="showWelcome"
               checked={settings.showWelcome}
@@ -195,19 +366,21 @@ const SettingsPage = () => {
             <Label htmlFor="showWelcome">{t("settings.show_welcome")}</Label>
           </div>
 
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2 pt-1 max-w-md">
             <Label htmlFor="language">{t("settings.language")}</Label>
-            <div className="flex gap-2">
-              <select
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Select
                 id="language"
+                wrapperClassName="flex-1"
                 value={tempLanguage}
-                onChange={(e) => setTempLanguage(e.target.value as "vi" | "en")}
-                className="flex-1 h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                onChange={(e) =>
+                  setTempLanguage(e.target.value as "vi" | "en")
+                }
               >
                 <option value="vi">Tiếng Việt</option>
                 <option value="en">English</option>
-              </select>
-              <Button 
+              </Select>
+              <Button
                 onClick={() => {
                   updateSettings({ language: tempLanguage });
                   toast.success(t("settings.language_update"));
@@ -221,7 +394,7 @@ const SettingsPage = () => {
           <Button
             variant="outline"
             onClick={handleReset}
-            className="mt-4 gap-2"
+            className="gap-2"
           >
             <RotateCcw className="h-4 w-4" />
             {t("settings.reset")}
@@ -233,15 +406,13 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5" />
+            <Sparkles className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.ai")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.ai_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.ai_desc")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center space-x-2 pb-2">
+          <div className="flex items-center gap-3">
             <Switch
               id="aiEnabled"
               checked={settings.aiEnabled}
@@ -253,48 +424,71 @@ const SettingsPage = () => {
           </div>
 
           {settings.aiEnabled && (
-            <div className="space-y-4 border-t pt-4">
+            <div className="space-y-4 border-t border-[var(--animal-border-subtle)] pt-4 max-w-md">
               <div className="space-y-2">
                 <Label htmlFor="aiProvider">Nhà cung cấp</Label>
-            <select
-              id="aiProvider"
-              value={user?.aiConfig?.provider || 'default'}
-              onChange={(e) => handleUpdateAiConfig('provider', e.target.value)}
-              className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
-            >
-              <option value="default">Mặc định hệ thống</option>
-              <option value="xkiro">Xkiro</option>
-              <option value="9router">9Router</option>
-              <option value="openrouter">OpenRouter</option>
-            </select>
-          </div>
+                <Select
+                  id="aiProvider"
+                  value={aiProvider}
+                  onChange={(e) => setAiProvider(e.target.value)}
+                >
+                  <option value="default">Mặc định hệ thống</option>
+                  <option value="xkiro">Xkiro</option>
+                  <option value="9router">9Router</option>
+                  <option value="openrouter">OpenRouter</option>
+                </Select>
+              </div>
 
-          {user?.aiConfig?.provider && user.aiConfig.provider !== 'default' && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="aiApiKey">API Key</Label>
-                <Input
-                  id="aiApiKey"
-                  type="password"
-                  value={user?.aiConfig?.apiKey || ''}
-                  onChange={(e) => handleUpdateAiConfig('apiKey', e.target.value)}
-                  placeholder="Nhập API Key của bạn..."
-                  className="max-w-md"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="aiModel">Tên Model (vd: gpt-4o, claude-3...)</Label>
-                <Input
-                  id="aiModel"
-                  value={user?.aiConfig?.model || ''}
-                  onChange={(e) => handleUpdateAiConfig('model', e.target.value)}
-                  placeholder="Nhập tên Model..."
-                  className="max-w-md"
-                />
-              </div>
-            </>
-          )}
-          </div>
+              {aiProvider !== "default" && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="aiApiKey">API Key</Label>
+                    <div className="relative">
+                      <Input
+                        id="aiApiKey"
+                        type={showApiKey ? "text" : "password"}
+                        value={aiApiKey}
+                        onChange={(e) => setAiApiKey(e.target.value)}
+                        placeholder={
+                          user?.aiConfig?.hasApiKey
+                            ? "Đã lưu API Key (nhập mới để thay đổi)"
+                            : "Nhập API Key của bạn..."
+                        }
+                        className="pr-11"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showApiKey ? "Ẩn API Key" : "Hiện API Key"}
+                        aria-pressed={showApiKey}
+                        onClick={() => setShowApiKey((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-text)]"
+                      >
+                        {showApiKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="aiModel">
+                      Tên Model (vd: gpt-4o, claude-3...)
+                    </Label>
+                    <Input
+                      id="aiModel"
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.target.value)}
+                      placeholder="Nhập tên Model..."
+                    />
+                  </div>
+                </>
+              )}
+
+              <Button onClick={handleSaveAiConfig} disabled={isSavingAi}>
+                {isSavingAi ? "Đang lưu..." : "Lưu cấu hình AI"}
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -303,17 +497,15 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Eye className="h-5 w-5" />
+            <Eye className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.display")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.display_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.display_desc")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label>{t("settings.highlight")}</Label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2.5">
               {[
                 "#fef08a",
                 "#bbf7d0",
@@ -321,19 +513,25 @@ const SettingsPage = () => {
                 "#ddd6fe",
                 "#fbcfe8",
                 "#fed7aa",
-              ].map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  onClick={() => updateSettings({ highlightColor: color })}
-                  className={`w-8 h-8 rounded-full transition-all ${
-                    settings.highlightColor === color
-                      ? "ring-2 ring-offset-2 ring-offset-background ring-primary"
-                      : "hover:scale-110"
-                  }`}
-                  style={{ backgroundColor: color }}
-                />
-              ))}
+              ].map((color) => {
+                const selected = settings.highlightColor === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={`Chọn màu đánh dấu ${color}`}
+                    aria-pressed={selected}
+                    onClick={() => updateSettings({ highlightColor: color })}
+                    className={cn(
+                      "w-9 h-9 rounded-full border-2 transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-focus-yellow)]",
+                      selected
+                        ? "border-[var(--animal-primary)] ring-2 ring-[var(--animal-primary)]/30 scale-110"
+                        : "border-[var(--animal-border)] hover:scale-105",
+                    )}
+                    style={{ backgroundColor: color }}
+                  />
+                );
+              })}
             </div>
           </div>
         </CardContent>
@@ -343,13 +541,13 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Save className="h-5 w-5" />
+            <Save className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.autosave")}
           </CardTitle>
           <CardDescription>{t("settings.autosave_desc")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-3">
             <Switch
               id="autoSave"
               checked={settings.autoSave}
@@ -362,30 +560,24 @@ const SettingsPage = () => {
 
           {settings.autoSave && (
             <div className="space-y-2">
-              <Label htmlFor="autoSaveDelay">{t("settings.autosave_delay")}</Label>
+              <Label htmlFor="autoSaveDelay">
+                {t("settings.autosave_delay")}
+              </Label>
               <Input
                 id="autoSaveDelay"
                 type="number"
+                inputMode="numeric"
                 min={30}
                 max={3600}
-                value={settings.autoSaveDelay / 1000}
-                onChange={(e) => {
-                  updateSettings({
-                    autoSaveDelay: Number(e.target.value) * 1000,
-                  });
-                }}
-                onBlur={(e) => {
-                  let val = Number(e.target.value);
-                  if (val < 30) val = 30; // Tối thiểu 30s
-                  updateSettings({
-                    autoSaveDelay: val * 1000,
-                  });
-                }}
-                className="max-w-[100px]"
+                value={autoSaveInput}
+                onChange={(e) => setAutoSaveInput(e.target.value)}
+                onBlur={(e) => commitAutoSaveDelay(e.target.value)}
+                className="max-w-[120px]"
               />
-              <p className="text-xs text-muted-foreground">
-                Ghi chú sẽ được lưu sau {settings.autoSaveDelay / 1000} giây
-                không thao tác
+              <p className="text-xs text-[var(--animal-text-muted)]">
+                Ghi chú sẽ tự động lưu sau{" "}
+                {Math.max(30, Math.round(settings.autoSaveDelay / 1000))} giây
+                khi có thay đổi (tối thiểu 30 giây).
               </p>
             </div>
           )}
@@ -396,28 +588,16 @@ const SettingsPage = () => {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Trash2 className="h-5 w-5" />
+            <Trash2 className="h-5 w-5 text-[var(--animal-error)]" />
             {t("app.trash")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.trash_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.trash_desc")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <Button 
-            variant="destructive" 
-            className="gap-2" 
-            onClick={async () => {
-              if (window.confirm("Bạn có chắc chắn muốn xóa vĩnh viễn tất cả ghi chú trong thùng rác không? Hành động này không thể hoàn tác.")) {
-                try {
-                  const { noteApi } = await import("@/api");
-                  await noteApi.emptyTrash();
-                  toast.success(t("settings.trash_empty"));
-                } catch (err) {
-                  toast.error(t("settings.trash_error"));
-                }
-              }
-            }}
+          <Button
+            variant="destructive"
+            className="gap-2"
+            onClick={() => setShowEmptyTrashDialog(true)}
           >
             <Trash2 className="h-4 w-4" />
             {t("settings.empty_trash")}
@@ -425,47 +605,59 @@ const SettingsPage = () => {
         </CardContent>
       </Card>
 
-      {/* Keyboard Shortcuts - Only show on desktop */}
+      {/* Keyboard Shortcuts - Desktop */}
       <Card className="hidden md:block">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Keyboard className="h-5 w-5" />
+            <Keyboard className="h-5 w-5 text-[var(--animal-primary)]" />
             {t("settings.shortcuts")}
           </CardTitle>
-          <CardDescription>
-            {t("settings.shortcuts_desc")}
-          </CardDescription>
+          <CardDescription>{t("settings.shortcuts_desc")}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-6 md:grid-cols-2">
             {Object.entries(groupedShortcuts).map(([category, shortcuts]) => (
               <div key={category} className="space-y-3">
-                <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
+                <h3 className="font-bold text-xs text-[var(--animal-text-muted)] uppercase tracking-wider">
                   {category}
                 </h3>
                 <div className="space-y-2">
                   {shortcuts.map((shortcut) => (
                     <div
                       key={shortcut.id}
-                      className="flex items-center justify-between p-2 rounded-md bg-muted/50 cursor-pointer hover:bg-muted"
+                      className="flex items-center justify-between px-3 py-2 rounded-[14px] bg-[var(--animal-bg-secondary)]/70 cursor-pointer hover:bg-[var(--animal-bg-secondary)] transition-colors"
                       onClick={() => {
-                        if (shortcut.id !== "ESCAPE" && shortcut.id !== "ENTER") {
+                        if (
+                          shortcut.id !== "ESCAPE" &&
+                          shortcut.id !== "ENTER"
+                        ) {
                           setEditingShortcut(shortcut.id);
                         }
                       }}
                     >
-                      <span className="text-sm">{shortcut.description}</span>
+                      <span className="text-sm font-medium">
+                        {shortcut.description}
+                      </span>
                       {editingShortcut === shortcut.id ? (
-                        <input 
+                        <input
                           autoFocus
                           onBlur={() => setEditingShortcut(null)}
-                          onKeyDown={(e) => handleShortcutKeyDown(shortcut.id, e)}
-                          className="px-2 py-1 text-xs font-semibold border-primary rounded-md shadow-sm outline-none text-center bg-background w-24"
+                          onKeyDown={(e) =>
+                            handleShortcutKeyDown(shortcut.id, e)
+                          }
+                          className="px-2.5 py-1 text-xs font-bold border-2 border-[var(--animal-focus-yellow)] rounded-full outline-none text-center bg-[var(--animal-bg-input)] w-28"
                           placeholder="Nhấn phím..."
                           readOnly
                         />
                       ) : (
-                        <kbd className="px-2 py-1 text-xs font-semibold bg-background border rounded-md shadow-sm" title={shortcut.id !== "ESCAPE" && shortcut.id !== "ENTER" ? "Bấm vào để đổi" : ""}>
+                        <kbd
+                          className="px-2.5 py-1 text-xs font-bold bg-card border border-[var(--animal-border)] rounded-full"
+                          title={
+                            shortcut.id !== "ESCAPE" && shortcut.id !== "ENTER"
+                              ? "Bấm vào để đổi"
+                              : ""
+                          }
+                        >
                           {shortcut.key}
                         </kbd>
                       )}
@@ -482,18 +674,18 @@ const SettingsPage = () => {
       <Card className="md:hidden">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Keyboard className="h-5 w-5" />
+            <Keyboard className="h-5 w-5 text-[var(--animal-primary)]" />
             Phím tắt
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Phím tắt chỉ hoạt động trên máy tính. Vui lòng sử dụng giao diện cảm
-            ứng trên thiết bị di động.
+          <p className="text-sm text-[var(--animal-text-body)]">
+            Phím tắt chỉ hoạt động trên máy tính. Vui lòng sử dụng thanh điều
+            hướng cảm ứng phía dưới trên thiết bị di động.
           </p>
         </CardContent>
       </Card>
-    </motion.div>
+    </div>
   );
 };
 

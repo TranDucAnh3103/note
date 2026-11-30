@@ -1,36 +1,51 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { Eye, EyeOff, FileText } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { authApi } from "@/api/auth";
 import { GoogleLogin } from "@react-oauth/google";
 import toast from "react-hot-toast";
+import { Button, Card, Input, Label } from "@/components/ui";
 
 const RegisterPage = () => {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [step, setStep] = useState(1);
+  const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
 
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const sendOtpRequest = async () => {
+    const res: any = await authApi.sendOtp({ email: email.trim() });
+    if (res?.success) {
+      toast.success(res.message || "Mã OTP đã được gửi!");
+      setCooldown(60);
+      setStep(2);
+    }
+  };
+
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username || !email || !password) {
+    if (!username.trim() || !email.trim() || !password) {
       toast.error("Vui lòng nhập đầy đủ thông tin");
       return;
     }
 
     try {
       setLoading(true);
-      const res: any = await authApi.sendOtp({ email });
-      if (res.success) {
-        toast.success(res.message || "Mã OTP đã được gửi!");
-        setStep(2);
-      }
+      await sendOtpRequest();
     } catch (error: any) {
-      toast.error(error.message || "Không thể gửi OTP");
+      toast.error(error?.message || "Không thể gửi OTP");
     } finally {
       setLoading(false);
     }
@@ -38,17 +53,21 @@ const RegisterPage = () => {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!otp) {
+    if (!otp.trim()) {
       toast.error("Vui lòng nhập mã OTP");
       return;
     }
 
     try {
       setLoading(true);
-      const res: any = await authApi.register({ username, email, password, otp });
-      if (res.success && res.token && res.user) {
+      const res: any = await authApi.register({
+        username: username.trim(),
+        email: email.trim(),
+        password,
+        otp: otp.trim(),
+      });
+      if (res?.success && res?.token && res?.user) {
         setAuth(res.user, res.token);
-        // Also save refreshToken if needed in the future
         if (res.refreshToken) {
           localStorage.setItem("refreshToken", res.refreshToken);
         }
@@ -56,100 +75,162 @@ const RegisterPage = () => {
         navigate("/");
       }
     } catch (error: any) {
-      toast.error(error.message || "Đăng ký thất bại");
+      toast.error(error?.message || "Đăng ký thất bại");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex h-screen items-center justify-center bg-background">
-      <div className="w-full max-w-md p-8 space-y-6 bg-card border rounded-xl shadow-lg">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold tracking-tight text-primary">MemoStack V2</h1>
-          <p className="text-sm text-muted-foreground mt-2">Tạo tài khoản mới</p>
+    <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4 py-8">
+      <Card className="w-full max-w-md p-6 sm:p-8 space-y-6 rounded-[24px]">
+        <div className="text-center space-y-2">
+          <div className="mx-auto w-12 h-12 rounded-[18px] bg-[var(--animal-primary)] flex items-center justify-center shadow-[0_4px_0_0_var(--animal-shadow-btn)]">
+            <FileText className="h-6 w-6 text-white" />
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--animal-text)]">
+            MemoStack
+          </h1>
+          <p className="text-sm text-[var(--animal-text-muted)]">
+            Tạo tài khoản mới
+          </p>
         </div>
 
         {step === 1 ? (
           <form onSubmit={handleSendOtp} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Tên hiển thị</label>
-              <input
+              <Label htmlFor="reg-username">Tên hiển thị</Label>
+              <Input
+                id="reg-username"
+                name="username"
                 type="text"
+                autoComplete="name"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                placeholder="Tên của bạn (3–30 ký tự)"
+                minLength={3}
+                maxLength={30}
+                required
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Email</label>
-              <input
+              <Label htmlFor="reg-email">Email</Label>
+              <Input
+                id="reg-email"
+                name="email"
                 type="email"
+                autoComplete="email"
+                inputMode="email"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 placeholder="name@example.com"
-              />
-            </div>
-            
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Mật khẩu</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                required
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-10 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90"
-            >
+            <div className="space-y-2">
+              <Label htmlFor="reg-password">Mật khẩu</Label>
+              <div className="relative">
+                <Input
+                  id="reg-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Ít nhất 6 ký tự"
+                  minLength={6}
+                  className="pr-11"
+                  required
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-text)]"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <Button type="submit" disabled={loading} className="w-full">
               {loading ? "Đang xử lý..." : "Gửi mã OTP"}
-            </button>
+            </Button>
           </form>
         ) : (
           <form onSubmit={handleRegister} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Mã OTP</label>
-              <input
+              <Label htmlFor="reg-otp">Mã OTP</Label>
+              <Input
+                id="reg-otp"
+                name="otp"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 placeholder="Nhập mã 6 chữ số"
+                maxLength={6}
+                required
               />
-              <p className="text-xs text-muted-foreground">
-                Mã OTP đã được gửi đến email {email}
+              <p className="text-xs text-[var(--animal-text-muted)]">
+                Mã OTP đã được gửi đến email{" "}
+                <span className="font-bold">{email}</span>
               </p>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-10 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90"
-            >
+            <Button type="submit" disabled={loading} className="w-full">
               {loading ? "Đang xử lý..." : "Hoàn tất đăng ký"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="w-full h-10 inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring bg-secondary text-secondary-foreground hover:bg-secondary/80 mt-2"
-            >
-              Quay lại
-            </button>
+            </Button>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStep(1)}
+                className="flex-1"
+              >
+                Quay lại
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={cooldown > 0 || loading}
+                onClick={async () => {
+                  try {
+                    setLoading(true);
+                    await sendOtpRequest();
+                  } catch (error: any) {
+                    toast.error(error?.message || "Không thể gửi lại OTP");
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                className="flex-1"
+              >
+                {cooldown > 0 ? `Gửi lại (${cooldown}s)` : "Gửi lại OTP"}
+              </Button>
+            </div>
           </form>
         )}
 
         <div className="relative">
           <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t" />
+            <span className="w-full border-t border-[var(--animal-border-subtle)]" />
           </div>
-          <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-card px-2 text-muted-foreground">Hoặc</span>
+          <div className="relative flex justify-center text-xs uppercase font-bold">
+            <span className="bg-card px-3 text-[var(--animal-text-muted)]">
+              Hoặc
+            </span>
           </div>
         </div>
 
@@ -158,8 +239,10 @@ const RegisterPage = () => {
             onSuccess={async (credentialResponse) => {
               if (credentialResponse.credential) {
                 try {
-                  const res: any = await authApi.googleLogin(credentialResponse.credential);
-                  if (res.success && res.token && res.user) {
+                  const res: any = await authApi.googleLogin(
+                    credentialResponse.credential,
+                  );
+                  if (res?.success && res?.token && res?.user) {
                     setAuth(res.user, res.token);
                     if (res.refreshToken) {
                       localStorage.setItem("refreshToken", res.refreshToken);
@@ -168,7 +251,7 @@ const RegisterPage = () => {
                     navigate("/");
                   }
                 } catch (error: any) {
-                  toast.error(error.message || "Lỗi đăng nhập Google");
+                  toast.error(error?.message || "Lỗi đăng nhập Google");
                 }
               }
             }}
@@ -178,14 +261,17 @@ const RegisterPage = () => {
           />
         </div>
 
-        <div className="text-center text-sm">
+        <div className="text-center text-sm text-[var(--animal-text-body)]">
           Đã có tài khoản?{" "}
-          <Link to="/login" className="text-primary hover:underline">
+          <Link
+            to="/login"
+            className="font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] hover:underline"
+          >
             Đăng nhập
           </Link>
         </div>
-      </div>
-    </div>
+      </Card>
+    </main>
   );
 };
 

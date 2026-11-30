@@ -6,7 +6,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/Dialog";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Label } from "@/components/ui";
 import { useFolderModalStore } from "@/store";
 import { useCreateFolder, useUpdateFolder } from "@/hooks";
 import { FOLDER_COLORS, FOLDER_ICONS } from "@/constants";
@@ -61,7 +61,7 @@ export default function FolderModal() {
   const updateFolder = useUpdateFolder();
 
   const [name, setName] = useState("");
-  const [color, setColor] = useState("#6366f1");
+  const [color, setColor] = useState("#19c8b9");
   const [icon, setIcon] = useState("folder");
 
   useEffect(() => {
@@ -86,8 +86,8 @@ export default function FolderModal() {
         await createFolder.mutateAsync({ name: name.trim(), color, icon });
       }
       closeModal();
-    } catch (error) {
-      // Error handled by mutation
+    } catch {
+      // Handled by mutation toast
     }
   };
 
@@ -96,64 +96,76 @@ export default function FolderModal() {
   return (
     <Dialog open={isOpen} onOpenChange={closeModal}>
       <DialogContent
-        className="sm:max-w-[400px] transition-colors duration-300"
+        className="sm:max-w-[420px]"
         style={{
-          borderLeftColor: color,
-          borderLeftWidth: 4,
+          borderTopColor: color,
+          borderTopWidth: 5,
         }}
       >
         <DialogHeader>
           <DialogTitle>
-            {mode === "edit" ? "Chỉnh sửa thư mục" : "Tạo thư mục"}
+            {mode === "edit" ? "Chỉnh sửa thư mục" : "Tạo thư mục mới"}
           </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
+            <Label htmlFor="folder-name" className="mb-2 block">
+              Tên thư mục
+            </Label>
             <Input
+              id="folder-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Tên thư mục"
+              placeholder="Nhập tên thư mục..."
               autoFocus
               maxLength={100}
             />
           </div>
 
           <div>
-            <label className="text-sm font-medium mb-2 block">Màu sắc</label>
-            <div className="flex flex-wrap gap-2">
-              {FOLDER_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={cn(
-                    "w-8 h-8 rounded-full transition-all",
-                    color === c
-                      ? "ring-2 ring-offset-2 ring-offset-background ring-primary"
-                      : "hover:scale-110",
-                  )}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+            <Label className="mb-2 block">Màu sắc</Label>
+            <div className="flex flex-wrap gap-2.5">
+              {FOLDER_COLORS.map((c) => {
+                const selected = color === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Chọn màu ${c}`}
+                    aria-pressed={selected}
+                    onClick={() => setColor(c)}
+                    className={cn(
+                      "w-9 h-9 rounded-full transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-focus-yellow)]",
+                      selected
+                        ? "ring-2 ring-offset-2 ring-offset-background ring-[var(--animal-primary)] scale-110"
+                        : "hover:scale-105",
+                    )}
+                    style={{ backgroundColor: c }}
+                  />
+                );
+              })}
             </div>
           </div>
 
           <div>
-            <label className="text-sm font-medium mb-2 block">Biểu tượng</label>
+            <Label className="mb-2 block">Biểu tượng</Label>
             <div className="flex flex-wrap gap-2">
               {FOLDER_ICONS.map((iconKey) => {
                 const IconComponent = iconMap[iconKey] || FolderIcon;
+                const selected = icon === iconKey;
                 return (
                   <button
                     key={iconKey}
                     type="button"
+                    aria-label={`Chọn biểu tượng ${iconKey}`}
+                    aria-pressed={selected}
                     onClick={() => setIcon(iconKey)}
                     className={cn(
-                      "w-9 h-9 rounded-lg flex items-center justify-center transition-all",
-                      icon === iconKey
-                        ? "ring-2 ring-offset-2 ring-offset-background ring-primary bg-primary/10"
-                        : "hover:bg-accent",
+                      "w-10 h-10 rounded-[14px] flex items-center justify-center transition-all border-[1.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                      selected
+                        ? "border-[var(--animal-primary)] bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
+                        : "border-transparent hover:bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",
                     )}
                   >
                     <IconComponent className="h-5 w-5" />

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Pin,
@@ -14,6 +14,7 @@ import {
   Sparkles,
   Download,
   MoreHorizontal,
+  Copy,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -21,9 +22,11 @@ import {
   useTogglePin,
   useToggleArchive,
   useDeleteNote,
+  useI18n,
+  NOTES_QUERY_KEY,
 } from "@/hooks";
 import { useNoteModalStore, useSettingsStore } from "@/store";
-import { Button, Badge, LoadingScreen } from "@/components/ui";
+import { Button, Badge, LoadingScreen, EmptyState } from "@/components/ui";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -41,60 +44,78 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/AlertDialog";
-import { formatSmartDate, linkifyText, exportAsTxt, exportAsMd } from "@/utils";
+import {
+  formatSmartDate,
+  linkifyText,
+  exportAsTxt,
+  exportAsMd,
+} from "@/utils";
+import { aiApi } from "@/api/ai";
 import { cn } from "@/lib/utils";
 
 export default function NoteDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: note, isLoading, error } = useNote(id || "");
   const { openEditModal } = useNoteModalStore();
   const { settings } = useSettingsStore();
   const togglePin = useTogglePin();
   const toggleArchive = useToggleArchive();
   const deleteNote = useDeleteNote();
+  const { t } = useI18n();
+
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
   if (isLoading) {
-    return <LoadingScreen text="Loading note..." />;
+    return <LoadingScreen text={t("common.loading")} />;
   }
 
   if (error || !note) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[50vh] text-center">
-        <h2 className="text-xl font-semibold mb-2">Note not found</h2>
-        <p className="text-muted-foreground mb-4">
-          This note may have been deleted or doesn't exist.
-        </p>
-        <Button onClick={() => navigate("/notes")}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Notes
-        </Button>
+      <div className="max-w-xl mx-auto py-8">
+        <EmptyState
+          icon="alert"
+          title={t("note.not_found")}
+          description={t("note.not_found_desc")}
+          action={{
+            label: t("note.back_to_list"),
+            onClick: () => navigate("/notes"),
+          }}
+        />
       </div>
     );
   }
 
   const handleSummarize = async () => {
+    if (isSummarizing || note.isAiProcessed) return;
     try {
       setIsSummarizing(true);
-      const { aiApi } = await import("@/api/ai");
       const res: any = await aiApi.summarizeNote(note._id);
-      if (res.success) {
-        toast.success("AI Summarize success!");
-        // We can just rely on standard React Query invalidation or simple reload
-        // Since useQueryClient isn't directly exposed at the top, reload is easiest for this demo
-        window.location.reload(); 
+      if (res?.success) {
+        toast.success("Đã tóm tắt ghi chú bằng AI!");
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: [...NOTES_QUERY_KEY, note._id],
+          }),
+          queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY }),
+        ]);
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to summarize");
+      toast.error(err?.message || "Không thể tóm tắt ghi chú");
     } finally {
       setIsSummarizing(false);
     }
   };
 
-  const handleDelete = () => {
-    setShowDeleteDialog(true);
+  const handleCopyContent = async () => {
+    try {
+      await navigator.clipboard.writeText(note.content || "");
+      toast.success("Đã sao chép nội dung");
+    } catch {
+      toast.error("Không thể sao chép");
+    }
   };
 
   const confirmDelete = () => {
@@ -104,285 +125,222 @@ export default function NoteDetailPage() {
     setShowDeleteDialog(false);
   };
 
-  // Removed updateSettings destructuring as it is accessed directly on the state
-  const pinnedActions = settings.pinnedActions || ["summarize", "edit"];
-
-  const handleTogglePinAction = (actionId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    let currentPinned = [...pinnedActions];
-    
-    if (currentPinned.includes(actionId)) {
-      currentPinned = currentPinned.filter(id => id !== actionId);
-    } else {
-      if (currentPinned.length >= 2) {
-        toast.error("Chỉ được ghim tối đa 2 nút thao tác");
-        return;
-      }
-      currentPinned.push(actionId);
-    }
-    useSettingsStore.getState().updateSettings({ pinnedActions: currentPinned });
-    toast.success("Đã cập nhật ghim nút");
-  };
-
-  const allActions = [
-    {
-      id: "summarize",
-      label: isSummarizing ? "Summarizing..." : "AI Summarize",
-      icon: Sparkles,
-      onClick: handleSummarize,
-      disabled: isSummarizing || note.isAiProcessed,
-      hidden: !settings.aiEnabled,
-      className: "border-purple-500 text-purple-600 hover:bg-purple-50",
-      iconClassName: ""
-    },
-    {
-      id: "edit",
-      label: "Edit",
-      icon: Edit,
-      onClick: () => openEditModal(note),
-      disabled: false,
-      hidden: false,
-      className: "",
-      iconClassName: ""
-    },
-    {
-      id: "pin",
-      label: note.isPinned ? "Unpin" : "Pin",
-      icon: Pin,
-      onClick: () => togglePin.mutate(note._id),
-      disabled: false,
-      hidden: false,
-      className: note.isPinned ? "bg-primary/10 border-primary" : "",
-      iconClassName: note.isPinned ? "fill-current" : ""
-    },
-    {
-      id: "archive",
-      label: note.isArchived ? "Unarchive" : "Archive",
-      icon: Archive,
-      onClick: () => toggleArchive.mutate(note._id),
-      disabled: false,
-      hidden: false,
-      className: "",
-      iconClassName: ""
-    },
-    {
-      id: "txt",
-      label: "Tải TXT",
-      icon: Download,
-      onClick: () => exportAsTxt(note),
-      disabled: false,
-      hidden: false,
-      className: "",
-      iconClassName: ""
-    },
-    {
-      id: "md",
-      label: "Tải Markdown",
-      icon: Download,
-      onClick: () => exportAsMd(note),
-      disabled: false,
-      hidden: false,
-      className: "",
-      iconClassName: ""
-    },
-    {
-      id: "delete",
-      label: "Delete",
-      icon: Trash2,
-      onClick: handleDelete,
-      disabled: false,
-      hidden: false,
-      className: "text-destructive hover:bg-destructive hover:text-destructive-foreground",
-      iconClassName: ""
-    }
-  ];
+  const hasCustomColor = Boolean(note.color);
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="max-w-4xl mx-auto space-y-6 animate-animal-fade-up">
       {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Xóa ghi chú?</AlertDialogTitle>
             <AlertDialogDescription>
-              Bạn có chắc chắn muốn xóa "{note.title}"? Hành động này không thể
-              hoàn tác.
+              Bạn có chắc chắn muốn chuyển "{note.title}" vào thùng rác?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Hủy</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-[var(--animal-error)] hover:bg-[#eb6d6d] shadow-[0_4px_0_0_var(--animal-shadow-btn-danger)]"
             >
-              Xóa
+              {t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-6"
-      >
+      <div>
         <Button
           variant="ghost"
+          size="sm"
           onClick={() => navigate(-1)}
-          className="mb-4 gap-2"
+          className="mb-4 gap-1.5 -ml-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back
+          {t("common.back")}
         </Button>
 
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
-          <div className="flex-1">
-            <div className="flex items-start gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start gap-2.5">
               {note.isPinned && (
-                <div className="p-1.5 rounded-full bg-primary mt-1">
-                  <Pin className="h-4 w-4 text-primary-foreground fill-current" />
+                <div
+                  aria-label="Đã ghim"
+                  className="p-1.5 rounded-full bg-[var(--animal-primary)] mt-1 shrink-0"
+                >
+                  <Pin className="h-4 w-4 text-white fill-current" />
                 </div>
               )}
-              <h1 className="text-2xl md:text-3xl font-bold">{note.title}</h1>
+              <h1 className="text-2xl md:text-3xl font-extrabold text-[var(--animal-text)] break-words">
+                {note.title}
+              </h1>
             </div>
 
-            {/* Meta info */}
-            <div className="flex flex-wrap items-center gap-4 mt-3 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-4 mt-3 text-xs sm:text-sm text-[var(--animal-text-muted)]">
               <span className="flex items-center gap-1.5">
                 <Calendar className="h-4 w-4" />
-                Created {formatSmartDate(note.createdAt)}
+                {t("note.created_at")} {formatSmartDate(note.createdAt)}
               </span>
               <span className="flex items-center gap-1.5">
                 <Clock className="h-4 w-4" />
-                Updated {formatSmartDate(note.updatedAt)}
+                {t("note.updated_at")} {formatSmartDate(note.updatedAt)}
               </span>
             </div>
           </div>
 
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            {allActions
-              .filter(a => (settings.pinnedActions || ["summarize", "edit"]).includes(a.id) && !a.hidden)
-              .map(a => (
-                <Button
-                  key={a.id}
-                  variant="outline"
-                  size="sm"
-                  onClick={a.onClick}
-                  onContextMenu={(e) => handleTogglePinAction(a.id, e)}
-                  disabled={a.disabled}
-                  className={cn("gap-2", a.className)}
-                  title="Chuột phải / Ấn đè để bỏ ghim"
-                >
-                  <a.icon className={cn("h-4 w-4", a.iconClassName)} />
-                  {a.label}
-                </Button>
-              ))}
+          {/* Primary Actions + Overflow Menu */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {settings.aiEnabled && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSummarize}
+                disabled={isSummarizing || note.isAiProcessed}
+                className="gap-1.5"
+              >
+                <Sparkles className="h-4 w-4 text-[var(--animal-primary)]" />
+                {isSummarizing
+                  ? t("note.ai_summarizing")
+                  : t("note.ai_summarize")}
+              </Button>
+            )}
 
-            {/* More Actions Dropdown */}
+            <Button
+              size="sm"
+              onClick={() => openEditModal(note)}
+              className="gap-1.5"
+            >
+              <Edit className="h-4 w-4" />
+              {t("note.edit")}
+            </Button>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="px-2" title="Thêm thao tác">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Thêm thao tác ghi chú"
+                >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                {allActions
-                  .filter(a => !(settings.pinnedActions || ["summarize", "edit"]).includes(a.id) && !a.hidden)
-                  .map((a, i) => (
-                    <div key={a.id}>
-                      {i === 2 || i === 4 ? <DropdownMenuSeparator /> : null}
-                      <DropdownMenuItem
-                        onClick={a.onClick}
-                        onContextMenu={(e) => handleTogglePinAction(a.id, e)}
-                        disabled={a.disabled}
-                        className={cn(a.id === 'delete' && "text-destructive focus:text-destructive focus:bg-destructive/10")}
-                        title="Chuột phải / Ấn đè để ghim ra ngoài"
-                      >
-                        <a.icon className={cn("h-4 w-4 mr-2", a.iconClassName)} />
-                        {a.label}
-                      </DropdownMenuItem>
-                    </div>
-                  ))}
+                <DropdownMenuItem onClick={() => togglePin.mutate(note._id)}>
+                  <Pin className="h-4 w-4 mr-2" />
+                  {note.isPinned ? t("note.unpin") : t("note.pin")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => toggleArchive.mutate(note._id)}
+                >
+                  <Archive className="h-4 w-4 mr-2" />
+                  {note.isArchived ? t("note.unarchive") : t("note.archive")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleCopyContent}>
+                  <Copy className="h-4 w-4 mr-2" />
+                  Sao chép nội dung
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportAsTxt(note)}>
+                  <Download className="h-4 w-4 mr-2" />
+                  Tải TXT
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportAsMd(note)}>
+                  <Download className="h-4 w-4 mr-2" />
+                  Tải Markdown
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setShowDeleteDialog(true)}
+                  className="text-[var(--animal-error)] focus:text-[var(--animal-error)] focus:bg-[var(--animal-error)]/10"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("note.delete")}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
-      </motion.div>
+      </div>
 
       {/* Tags & Folder */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.1 }}
-        className="flex flex-wrap items-center gap-3 mb-6"
-      >
-        {note.folderId && typeof note.folderId === "object" && (
-          <Badge
-            variant="outline"
-            className="gap-1.5 py-1"
-            style={{
-              borderColor: note.folderId.color,
-              color: note.folderId.color,
-            }}
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            {note.folderId.name}
-          </Badge>
-        )}
-        {note.tags.map((tag) => (
-          <Badge key={tag} variant="secondary" className="gap-1">
-            <Tag className="h-3 w-3" />
-            {tag}
-          </Badge>
-        ))}
-      </motion.div>
+      {(note.folderId || note.tags.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {note.folderId && typeof note.folderId === "object" && (
+            <Link to={`/folder/${note.folderId._id}`}>
+              <Badge
+                variant="outline"
+                className="gap-1.5 py-1 hover:bg-[var(--animal-bg-secondary)]"
+                style={{
+                  borderColor: note.folderId.color,
+                  color: note.folderId.color,
+                }}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {note.folderId.name}
+              </Badge>
+            </Link>
+          )}
+          {note.tags.map((tag) => (
+            <Link key={tag} to={`/tag/${encodeURIComponent(tag)}`}>
+              <Badge
+                variant="secondary"
+                className="gap-1 hover:border-[var(--animal-border-hover)]"
+              >
+                <Tag className="h-3 w-3" />
+                {tag}
+              </Badge>
+            </Link>
+          ))}
+        </div>
+      )}
 
-      {/* Summary (if exists) */}
+      {/* AI Summary */}
       {note.summary && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="bg-primary/10 border-l-4 border-primary p-4 rounded-r-lg mb-6"
-        >
-          <div className="flex items-center gap-2 mb-2 font-semibold text-primary">
+        <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/40 bg-[var(--animal-primary-bg)] p-4 sm:p-5">
+          <div className="flex items-center gap-2 mb-2 font-bold text-sm text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
             <Sparkles className="h-4 w-4" />
-            AI Summary
+            {t("note.ai_summary")}
           </div>
-          <p className="text-sm text-foreground/90 whitespace-pre-wrap">{note.summary}</p>
-        </motion.div>
+          <p className="text-sm text-[var(--animal-text-body)] whitespace-pre-wrap leading-relaxed">
+            {note.summary}
+          </p>
+        </div>
       )}
 
       {/* Content */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
+      <article
         className={cn(
-          "bg-card rounded-xl border p-6 md:p-8 shadow-sm min-h-[300px]",
-          note.color && "border-transparent",
+          "rounded-[24px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-5 sm:p-8 min-h-[300px] note-content",
+          hasCustomColor && "border-[#4a3520]/15",
         )}
-        style={note.color ? { backgroundColor: note.color } : {}}
+        style={note.color ? { backgroundColor: note.color } : undefined}
       >
         {note.content ? (
-          <div
+          <pre
             className={cn(
-              "prose prose-sm md:prose-base max-w-none",
-              "dark:prose-invert",
-              note.color && "prose-gray",
+              "whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed bg-transparent p-0 overflow-visible break-words",
+              hasCustomColor
+                ? "text-[#4a3520]"
+                : "text-[var(--animal-text-body)]",
             )}
           >
-            <pre className="whitespace-pre-wrap font-sans text-foreground bg-transparent p-0 overflow-visible">
-              {linkifyText(note.content)}
-            </pre>
-          </div>
+            {linkifyText(note.content)}
+          </pre>
         ) : (
-          <p className="text-muted-foreground italic">No content</p>
+          <p
+            className={cn(
+              "italic text-sm",
+              hasCustomColor
+                ? "text-[#735b42]"
+                : "text-[var(--animal-text-muted)]",
+            )}
+          >
+            {t("note.no_content")}
+          </p>
         )}
-      </motion.div>
+      </article>
     </div>
   );
 }

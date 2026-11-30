@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const User = require('../models/User');
 const RefreshToken = require('../models/RefreshToken');
 const OTP = require('../models/OTP');
@@ -55,7 +56,7 @@ exports.sendOtp = asyncHandler(async (req, res, next) => {
     return next(new ApiError('Email already exists', 400));
   }
 
-  const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digits
+  const otp = crypto.randomInt(100000, 1000000).toString(); // 6 digits
 
   // Delete any existing OTP for this email
   await OTP.deleteMany({ email });
@@ -246,7 +247,11 @@ exports.googleLogin = asyncHandler(async (req, res, next) => {
   });
 
   const payload = ticket.getPayload();
-  const { email, name, sub: googleId } = payload;
+  const { email, name, sub: googleId, email_verified: emailVerified } = payload;
+
+  if (emailVerified === false) {
+    return next(new ApiError('Google email is not verified', 401));
+  }
 
   let user = await User.findOne({ email });
 
@@ -309,7 +314,7 @@ exports.getUsers = asyncHandler(async (req, res, next) => {
   if (req.user.role !== 'admin') {
     return next(new ApiError('Not authorized to access this route', 403));
   }
-  const users = await User.find({}).select('-password');
+  const users = await User.find({}).select('-password -aiConfig.apiKey');
   res.status(200).json({
     success: true,
     data: users,
@@ -327,8 +332,10 @@ exports.updateUser = asyncHandler(async (req, res, next) => {
   const user = await User.findById(req.params.id);
   
   if (req.user._id.toString() === req.params.id && req.body.role && req.body.role !== 'admin') {
-    const ApiError = require('../utils/ApiError');
     return next(new ApiError('Bạn không thể tự tước quyền Admin của chính mình!', 403));
+  }
+  if (req.user._id.toString() === req.params.id && req.body.status === 'BLOCKED') {
+    return next(new ApiError('Bạn không thể tự khóa tài khoản của chính mình!', 403));
   }
   if (!user) {
     return next(new ApiError('User not found', 404));
