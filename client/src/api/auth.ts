@@ -10,10 +10,21 @@ export const authApi = {
     password: string;
     otp: string;
   }) => api.post("/auth/register", data),
-  googleLogin: (credential: string) =>
-    api.post("/auth/google", { credential }),
-  linkGoogle: (credential: string) =>
-    api.post("/auth/google/link", { credential }),
+  googleLogin: (
+    payload: { credential?: string; accessToken?: string } | string,
+  ) =>
+    api.post(
+      "/auth/google",
+      typeof payload === "string" ? { credential: payload } : payload,
+    ),
+  linkGoogle: (
+    payload: { credential?: string; accessToken?: string } | string,
+  ) =>
+    api.post(
+      "/auth/google/link",
+      typeof payload === "string" ? { credential: payload } : payload,
+    ),
+  unlinkGoogle: () => api.delete("/auth/google/link"),
   logout: (refreshToken?: string | null) =>
     api.post("/auth/logout", { refreshToken }),
   getMe: () => api.get("/auth/me"),

@@ -14,7 +14,9 @@ export interface User {
     model?: string;
     hasApiKey?: boolean;
   };
-  googleId?: string;
+  googleId?: string | null;
+  googleEmail?: string | null;
+  hasPassword?: boolean;
 }
 
 interface AuthState {

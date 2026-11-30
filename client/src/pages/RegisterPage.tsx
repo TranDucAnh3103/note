@@ -3,9 +3,9 @@ import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff, FileText } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { authApi } from "@/api/auth";
-import { GoogleLogin } from "@react-oauth/google";
 import toast from "react-hot-toast";
 import { Button, Card, Input, Label } from "@/components/ui";
+import { GoogleSignInButton, useGoogleSignIn } from "@/components/auth";
 
 const RegisterPage = () => {
   const [username, setUsername] = useState("");
@@ -18,6 +18,7 @@ const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
+  const { isGoogleLoading, handleGoogleAccessToken } = useGoogleSignIn();
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -234,32 +235,13 @@ const RegisterPage = () => {
           </div>
         </div>
 
-        <div className="flex justify-center">
-          <GoogleLogin
-            onSuccess={async (credentialResponse) => {
-              if (credentialResponse.credential) {
-                try {
-                  const res: any = await authApi.googleLogin(
-                    credentialResponse.credential,
-                  );
-                  if (res?.success && res?.token && res?.user) {
-                    setAuth(res.user, res.token);
-                    if (res.refreshToken) {
-                      localStorage.setItem("refreshToken", res.refreshToken);
-                    }
-                    toast.success("Đăng nhập Google thành công!");
-                    navigate("/");
-                  }
-                } catch (error: any) {
-                  toast.error(error?.message || "Lỗi đăng nhập Google");
-                }
-              }
-            }}
-            onError={() => {
-              toast.error("Đăng nhập Google thất bại");
-            }}
-          />
-        </div>
+        <GoogleSignInButton
+          onAccessToken={handleGoogleAccessToken}
+          isLoading={isGoogleLoading}
+          disabled={loading}
+          className="w-full"
+          label="Đăng ký nhanh với Google"
+        />
 
         <div className="text-center text-sm text-[var(--animal-text-body)]">
           Đã có tài khoản?{" "}

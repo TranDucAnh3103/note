@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect } from "react";
 import { Sidebar, Header, MobileBottomNav } from "@/components/layout";
 import {
   NoteModal,
@@ -9,6 +9,8 @@ import { FolderModal } from "@/components/folders";
 import { FloatingChat } from "@/components/ui";
 import { useCopyProtection, useKeyboardShortcuts } from "@/hooks";
 import { useSettingsStore } from "@/store/settingsStore";
+import { useAuthStore } from "@/store/authStore";
+import { authApi } from "@/api/auth";
 
 interface MainLayoutProps {
   children: ReactNode;
@@ -22,6 +24,26 @@ export default function MainLayout({ children }: MainLayoutProps) {
   useKeyboardShortcuts();
 
   const { settings } = useSettingsStore();
+  const token = useAuthStore((state) => state.token);
+  const updateAuth = useAuthStore((state) => state.updateAuth);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    authApi
+      .getMe()
+      .then((res: any) => {
+        if (!cancelled && res?.success && res?.data) {
+          updateAuth(res.data);
+        }
+      })
+      .catch(() => {
+        // Handled globally by axios interceptor on 401
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, updateAuth]);
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-background text-foreground">
