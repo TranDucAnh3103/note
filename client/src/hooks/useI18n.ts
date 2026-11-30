@@ -58,6 +58,20 @@ const dictionaries: Record<string, Record<string, string>> = {
     "settings.shortcuts": "Phím tắt",
     "settings.save": "Lưu & Áp dụng",
     "settings.link_google": "Liên kết Google",
+    "settings.unlink_google": "Hủy liên kết Google",
+    "settings.google_linked": "Đã liên kết",
+    "settings.google_unlinked": "Chưa liên kết",
+    "settings.link_google_desc":
+      "Liên kết tài khoản Google để đăng nhập nhanh chóng.",
+    "settings.link_google_success": "Đã liên kết tài khoản Google thành công!",
+    "settings.link_google_error": "Không thể liên kết tài khoản Google",
+    "settings.unlink_google_success": "Đã hủy liên kết tài khoản Google",
+    "settings.unlink_google_error": "Không thể hủy liên kết Google",
+    "settings.unlink_google_title": "Hủy liên kết tài khoản Google?",
+    "settings.unlink_google_confirm":
+      "Sau khi hủy liên kết, bạn sẽ dùng email và mật khẩu để đăng nhập. Bạn có chắc muốn tiếp tục?",
+    "settings.unlink_google_no_password":
+      "Tài khoản này được tạo bằng Google và chưa có mật khẩu riêng nên không thể hủy liên kết.",
     "settings.delete_account": "Xóa tài khoản vĩnh viễn",
     "settings.empty_trash": "Dọn sạch thùng rác",
     "settings.account_desc": "Quản lý tài khoản, liên kết Google và xóa dữ liệu",
@@ -158,6 +172,20 @@ const dictionaries: Record<string, Record<string, string>> = {
     "settings.shortcuts": "Keyboard Shortcuts",
     "settings.save": "Save & Apply",
     "settings.link_google": "Link Google Account",
+    "settings.unlink_google": "Unlink Google Account",
+    "settings.google_linked": "Linked",
+    "settings.google_unlinked": "Not linked",
+    "settings.link_google_desc":
+      "Link your Google account for faster one-tap sign-in.",
+    "settings.link_google_success": "Google account linked successfully!",
+    "settings.link_google_error": "Failed to link Google account",
+    "settings.unlink_google_success": "Google account unlinked",
+    "settings.unlink_google_error": "Failed to unlink Google account",
+    "settings.unlink_google_title": "Unlink Google Account?",
+    "settings.unlink_google_confirm":
+      "You will need to sign in with your email and password after unlinking. Continue?",
+    "settings.unlink_google_no_password":
+      "This account was created via Google without a password, so it cannot be unlinked.",
     "settings.delete_account": "Delete Account Permanently",
     "settings.empty_trash": "Empty Trash",
     "settings.account_desc": "Manage account, link Google, and delete data",

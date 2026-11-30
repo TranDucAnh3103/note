@@ -25,6 +25,11 @@ const userSchema = new mongoose.Schema(
       unique: true,
       sparse: true,
     },
+    googleEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+    },
     password: {
       type: String,
       minlength: [6, 'Password must be at least 6 characters'],
@@ -57,12 +62,13 @@ const userSchema = new mongoose.Schema(
 
 // Encrypt password using bcrypt
 userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
-    next();
+  if (!this.isModified('password') || !this.password) {
+    return next();
   }
 
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
+  return next();
 });
 
 // Match user entered password to hashed password in database

@@ -9,6 +9,22 @@ const config = require('../config');
 const { validationResult } = require('express-validator');
 const sendEmail = require('../services/emailService');
 
+const serializeAuthUser = (user) => ({
+  _id: user._id,
+  username: user.username,
+  email: user.email,
+  role: user.role,
+  status: user.status,
+  googleId: user.googleId || null,
+  googleEmail: user.googleEmail || null,
+  hasPassword: Boolean(user.password),
+  aiConfig: {
+    provider: user.aiConfig?.provider || 'default',
+    model: user.aiConfig?.model || '',
+    hasApiKey: Boolean(user.aiConfig?.apiKey),
+  },
+});
+
 // Get token from model, create cookie and send response
 const sendTokenResponse = async (user, statusCode, res) => {
   // Create access token
@@ -32,12 +48,7 @@ const sendTokenResponse = async (user, statusCode, res) => {
     success: true,
     token,
     refreshToken,
-    user: {
-      _id: user._id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-    }
+    user: serializeAuthUser(user),
   });
 };
 
@@ -144,7 +155,7 @@ exports.login = asyncHandler(async (req, res, next) => {
   // Check for user
   const user = await User.findOne({ email }).select('+password');
 
-  if (!user) {
+  if (!user || !user.password) {
     return next(new ApiError('Invalid credentials', 401));
   }
 
@@ -221,54 +232,151 @@ exports.logout = asyncHandler(async (req, res, next) => {
 // @route   GET /api/auth/me
 // @access  Private
 exports.getMe = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user._id);
+  const user = await User.findById(req.user._id).select('+password');
+  if (!user) {
+    return next(new ApiError('User not found', 404));
+  }
 
   res.status(200).json({
     success: true,
-    data: user,
+    data: serializeAuthUser(user),
   });
 });
 
 const { OAuth2Client } = require('google-auth-library');
 const client = new OAuth2Client(config.google.clientId);
 
+const resolveGoogleProfile = async ({ credential, accessToken }) => {
+  if (!credential && !accessToken) {
+    throw new ApiError('No Google credential provided', 400);
+  }
+
+  if (credential) {
+    let ticket;
+    try {
+      ticket = await client.verifyIdToken({
+        idToken: credential,
+        audience: config.google.clientId,
+      });
+    } catch {
+      throw new ApiError('Invalid Google credential', 401);
+    }
+
+    const payload = ticket.getPayload();
+    const email = payload?.email?.toLowerCase().trim();
+    if (!payload?.sub || !email) {
+      throw new ApiError('Google account missing required profile info', 400);
+    }
+    if (payload.email_verified === false) {
+      throw new ApiError('Google email is not verified', 401);
+    }
+
+    return {
+      googleId: payload.sub,
+      email,
+      name: payload.name || '',
+    };
+  }
+
+  const tokenInfoRes = await fetch(
+    `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+  );
+  if (!tokenInfoRes.ok) {
+    throw new ApiError('Invalid Google access token', 401);
+  }
+  const tokenInfo = await tokenInfoRes.json();
+  if (
+    config.google.clientId &&
+    tokenInfo.aud !== config.google.clientId &&
+    tokenInfo.azp !== config.google.clientId
+  ) {
+    throw new ApiError('Google token audience mismatch', 401);
+  }
+
+  const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!userInfoRes.ok) {
+    throw new ApiError('Failed to fetch Google user profile', 401);
+  }
+  const profile = await userInfoRes.json();
+  const email = profile?.email?.toLowerCase().trim();
+  const emailVerified = profile?.email_verified ?? tokenInfo?.email_verified;
+
+  if (!profile?.sub || !email) {
+    throw new ApiError('Google account missing required profile info', 400);
+  }
+  if (emailVerified === false || emailVerified === 'false') {
+    throw new ApiError('Google email is not verified', 401);
+  }
+
+  return {
+    googleId: profile.sub,
+    email,
+    name: profile.name || '',
+  };
+};
+
+const buildUniqueUsername = async (rawName, email) => {
+  const emailPrefix = (email || 'user').split('@')[0] || 'user';
+  let base = (rawName || emailPrefix)
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (base.length < 3) {
+    base = emailPrefix.replace(/\s+/g, '').trim();
+  }
+  if (base.length < 3) {
+    base = `${base}user`.slice(0, 3);
+  }
+  base = base.slice(0, 24).trim();
+
+  if (!(await User.exists({ username: base }))) {
+    return base;
+  }
+
+  for (let i = 0; i < 6; i += 1) {
+    const suffix = crypto.randomBytes(2).toString('hex');
+    const candidate = `${base.slice(0, 25)}_${suffix}`;
+    if (!(await User.exists({ username: candidate }))) {
+      return candidate;
+    }
+  }
+
+  return `user_${crypto.randomBytes(4).toString('hex')}`;
+};
+
 // @desc    Login with Google
 // @route   POST /api/auth/google
 // @access  Public
 exports.googleLogin = asyncHandler(async (req, res, next) => {
-  const { credential } = req.body;
-  if (!credential) {
-    return next(new ApiError('No Google credential provided', 400));
-  }
+  const { credential, accessToken } = req.body;
+  const profile = await resolveGoogleProfile({ credential, accessToken });
 
-  const ticket = await client.verifyIdToken({
-    idToken: credential,
-    audience: config.google.clientId,
-  });
-
-  const payload = ticket.getPayload();
-  const { email, name, sub: googleId, email_verified: emailVerified } = payload;
-
-  if (emailVerified === false) {
-    return next(new ApiError('Google email is not verified', 401));
-  }
-
-  let user = await User.findOne({ email });
+  let user = await User.findOne({
+    $or: [{ googleId: profile.googleId }, { email: profile.email }],
+  }).select('+password');
 
   if (user) {
     if (user.status === 'BLOCKED') {
       return next(new ApiError('Your account has been blocked', 403));
     }
-    if (!user.googleId) {
-      user.googleId = googleId;
+    if (user.googleId && user.googleId !== profile.googleId) {
+      return next(
+        new ApiError('Email này đã được liên kết với một tài khoản Google khác', 409)
+      );
+    }
+    if (!user.googleId || user.googleEmail !== profile.email) {
+      user.googleId = profile.googleId;
+      user.googleEmail = profile.email;
       await user.save();
     }
   } else {
-    // Create new user without password (since it's optional now)
+    const username = await buildUniqueUsername(profile.name, profile.email);
     user = await User.create({
-      username: name,
-      email,
-      googleId
+      username,
+      email: profile.email,
+      googleId: profile.googleId,
+      googleEmail: profile.email,
     });
 
     // Create default folders
@@ -291,8 +399,11 @@ exports.googleLogin = asyncHandler(async (req, res, next) => {
 // @access  Private
 exports.updateMe = asyncHandler(async (req, res, next) => {
   const { aiConfig } = req.body;
-  const user = await User.findById(req.user._id);
-  
+  const user = await User.findById(req.user._id).select('+password');
+  if (!user) {
+    return next(new ApiError('User not found', 404));
+  }
+
   if (aiConfig) {
     user.aiConfig = {
       provider: aiConfig.provider || user.aiConfig?.provider || 'default',
@@ -304,7 +415,7 @@ exports.updateMe = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({
     success: true,
-    data: user,
+    data: serializeAuthUser(user),
   });
 });
 // @desc    Get all users (Admin only)
@@ -354,24 +465,57 @@ exports.updateUser = asyncHandler(async (req, res, next) => {
 });
 
 exports.linkGoogle = asyncHandler(async (req, res, next) => {
-  const { credential } = req.body;
-  if (!credential) return next(new ApiError('No Google credential provided', 400));
+  const { credential, accessToken } = req.body;
+  const profile = await resolveGoogleProfile({ credential, accessToken });
 
-  const ticket = await client.verifyIdToken({
-    idToken: credential,
-    audience: config.google.clientId,
+  const existingOwner = await User.findOne({
+    googleId: profile.googleId,
+    _id: { $ne: req.user._id },
   });
+  if (existingOwner) {
+    return next(
+      new ApiError('Tài khoản Google này đã được liên kết với người dùng khác', 409)
+    );
+  }
 
-  const payload = ticket.getPayload();
-  const { sub: googleId } = payload;
-
-  const user = await User.findById(req.user._id);
+  const user = await User.findById(req.user._id).select('+password');
   if (!user) return next(new ApiError('User not found', 404));
 
-  user.googleId = googleId;
+  if (user.googleId && user.googleId !== profile.googleId) {
+    return next(
+      new ApiError('Tài khoản này đã liên kết một Google khác. Vui lòng hủy liên kết trước.', 409)
+    );
+  }
+
+  user.googleId = profile.googleId;
+  user.googleEmail = profile.email;
   await user.save();
 
-  res.status(200).json({ success: true, data: user });
+  res.status(200).json({ success: true, data: serializeAuthUser(user) });
+});
+
+exports.unlinkGoogle = asyncHandler(async (req, res, next) => {
+  const user = await User.findById(req.user._id).select('+password');
+  if (!user) return next(new ApiError('User not found', 404));
+
+  if (!user.googleId) {
+    return next(new ApiError('Tài khoản chưa liên kết Google', 400));
+  }
+
+  if (!user.password) {
+    return next(
+      new ApiError('Không thể hủy liên kết Google khi tài khoản chưa có mật khẩu', 400)
+    );
+  }
+
+  user.googleId = undefined;
+  user.googleEmail = undefined;
+  await User.updateOne(
+    { _id: user._id },
+    { $unset: { googleId: 1, googleEmail: 1 } }
+  );
+
+  res.status(200).json({ success: true, data: serializeAuthUser(user) });
 });
 
 exports.deleteAccount = asyncHandler(async (req, res, next) => {

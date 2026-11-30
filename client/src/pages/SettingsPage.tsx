@@ -10,6 +10,9 @@ import {
   Save,
   Sparkles,
   Trash2,
+  CheckCircle2,
+  Unlink,
+  UserCheck,
 } from "lucide-react";
 import {
   useSettingsStore,
@@ -22,6 +25,7 @@ import {
   Textarea,
   Select,
   Button,
+  Badge,
   Switch,
   Label,
   Card,
@@ -30,6 +34,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../components/ui";
+import { GoogleSignInButton } from "../components/auth";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,6 +77,42 @@ const SettingsPage = () => {
 
   const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
   const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
+  const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
+  const [showUnlinkGoogleDialog, setShowUnlinkGoogleDialog] = useState(false);
+  const [isUnlinkingGoogle, setIsUnlinkingGoogle] = useState(false);
+
+  const handleLinkGoogle = async (accessToken: string) => {
+    if (isLinkingGoogle) return;
+    try {
+      setIsLinkingGoogle(true);
+      const res: any = await authApi.linkGoogle({ accessToken });
+      if (res?.success && res?.data) {
+        updateAuth(res.data);
+        toast.success(t("settings.link_google_success"));
+      }
+    } catch (error: any) {
+      toast.error(error?.message || t("settings.link_google_error"));
+    } finally {
+      setIsLinkingGoogle(false);
+    }
+  };
+
+  const handleUnlinkGoogle = async () => {
+    if (isUnlinkingGoogle) return;
+    try {
+      setIsUnlinkingGoogle(true);
+      const res: any = await authApi.unlinkGoogle();
+      if (res?.success && res?.data) {
+        updateAuth(res.data);
+        toast.success(t("settings.unlink_google_success"));
+        setShowUnlinkGoogleDialog(false);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || t("settings.unlink_google_error"));
+    } finally {
+      setIsUnlinkingGoogle(false);
+    }
+  };
 
   useEffect(() => {
     setTempLanguage(settings.language);
@@ -291,7 +332,7 @@ const SettingsPage = () => {
       </div>
 
       {/* Account Settings */}
-      <Card className="border-[var(--animal-error)]/30">
+      <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-[var(--animal-primary)]" />
@@ -300,18 +341,86 @@ const SettingsPage = () => {
           <CardDescription>{t("settings.account_desc")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-            {!user?.googleId && (
-              <Button
-                variant="outline"
-                onClick={() => toast(t("settings.link_google_dev"))}
-              >
-                {t("settings.link_google")}
-              </Button>
-            )}
+          {user && (
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)]">
+                <UserCheck className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold text-[var(--animal-text)]">
+                  {user.username}
+                </p>
+                <p className="truncate text-sm text-[var(--animal-text-body)]">
+                  {user.email}
+                </p>
+              </div>
+            </div>
+          )}
 
+          {/* Google Account Linking */}
+          <div className="rounded-2xl border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-content)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-[var(--animal-text)]">
+                  Google
+                </span>
+                {user?.googleId ? (
+                  <Badge variant="success" className="gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {t("settings.google_linked")}
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary">
+                    {t("settings.google_unlinked")}
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            {user?.googleId ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm font-medium text-[var(--animal-text)] truncate">
+                    {user.googleEmail || user.email}
+                  </p>
+                  {!user.hasPassword && (
+                    <p className="text-xs text-[var(--animal-text-muted)]">
+                      {t("settings.unlink_google_no_password")}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!user.hasPassword || isUnlinkingGoogle}
+                  onClick={() => setShowUnlinkGoogleDialog(true)}
+                  className="gap-2 shrink-0"
+                >
+                  <Unlink className="h-4 w-4" />
+                  {t("settings.unlink_google")}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-sm text-[var(--animal-text-body)]">
+                  {t("settings.link_google_desc")}
+                </p>
+                <GoogleSignInButton
+                  onAccessToken={handleLinkGoogle}
+                  isLoading={isLinkingGoogle}
+                  label={t("settings.link_google")}
+                  errorMessage={t("settings.link_google_error")}
+                  size="sm"
+                  className="shrink-0"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end pt-1">
             <Button
               variant="destructive"
+              size="sm"
               onClick={() => toast(t("settings.delete_account_dev"))}
             >
               {t("settings.delete_account")}
@@ -685,6 +794,36 @@ const SettingsPage = () => {
           </p>
         </CardContent>
       </Card>
+
+      <AlertDialog
+        open={showUnlinkGoogleDialog}
+        onOpenChange={setShowUnlinkGoogleDialog}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("settings.unlink_google_title")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.unlink_google_confirm")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isUnlinkingGoogle}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleUnlinkGoogle();
+              }}
+              disabled={isUnlinkingGoogle}
+            >
+              {t("settings.unlink_google")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

@@ -35,6 +35,7 @@ router.get('/me', protect, authController.getMe);
 router.put('/me', protect, authController.updateMe);
 router.delete('/me', protect, authController.deleteAccount);
 router.post('/google/link', protect, authController.linkGoogle);
+router.delete('/google/link', protect, authController.unlinkGoogle);
 router.get('/users', protect, authController.getUsers);
 router.put('/users/:id', protect, authController.updateUser);
 
