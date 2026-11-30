@@ -78,6 +78,7 @@ export default {
         "accordion-down": "accordion-down 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
         "accordion-up": "accordion-up 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
         "animal-zoom-in": "animal-zoom-in 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "animal-dialog-in": "animal-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1)",
         "animal-fade-in": "animal-fade-in 150ms cubic-bezier(0.22, 1, 0.36, 1)",
         "animal-fade-up": "animal-fade-up 180ms cubic-bezier(0.22, 1, 0.36, 1)",
         "animal-drawer-in": "animal-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1)",

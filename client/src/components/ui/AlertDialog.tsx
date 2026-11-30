@@ -28,14 +28,16 @@ const AlertDialogContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPortal>
     <AlertDialogOverlay />
-    <AlertDialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md max-h-[85dvh] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-5 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] gpu-panel animate-animal-zoom-in focus:outline-none",
-        className,
-      )}
-      {...props}
-    />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+      <AlertDialogPrimitive.Content
+        ref={ref}
+        className={cn(
+          "pointer-events-auto relative z-50 grid w-full max-w-md max-h-[85dvh] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-5 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] gpu-panel animate-animal-dialog-in will-change-transform focus:outline-none",
+          className,
+        )}
+        {...props}
+      />
+    </div>
   </AlertDialogPortal>
 ));
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;
