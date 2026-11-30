@@ -13,7 +13,7 @@ const AlertDialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-50 bg-[#2b2118]/55 backdrop-blur-[2px] animate-animal-fade-in",
+      "fixed inset-0 z-50 bg-[#2b2118]/55 animate-animal-fade-in",
       className,
     )}
     {...props}
@@ -31,7 +31,7 @@ const AlertDialogContent = React.forwardRef<
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md max-h-[85dvh] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-5 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] animate-animal-zoom-in focus:outline-none",
+        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md max-h-[85dvh] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-5 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] gpu-panel animate-animal-zoom-in focus:outline-none",
         className,
       )}
       {...props}

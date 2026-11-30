@@ -205,10 +205,10 @@ const NoteCard = memo(function NoteCard({
   // Compact view
   if (viewMode === "compact") {
     return (
-      <Link to={`/notes/${note._id}`} className="block">
+      <Link to={`/notes/${note._id}`} className="block note-card-perf">
         <div
           className={cn(
-            "group flex items-center gap-3 rounded-[18px] border-[1.5px] border-[var(--animal-border)]/70 bg-card px-4 py-3 transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] hover:-translate-y-0.5 hover:border-[var(--animal-border-hover)]",
+            "group flex items-center gap-3 rounded-[18px] border-[1.5px] border-[var(--animal-border)]/70 bg-card px-4 py-3 animal-card-hover",
             isActive && "ring-2 ring-[var(--animal-primary)]",
             hasCustomColor && "border-[#4a3520]/15",
           )}
@@ -271,12 +271,12 @@ const NoteCard = memo(function NoteCard({
     );
   }
 
-  // Grid view (default) — Animal Island Card: NO box-shadow, rounded 20px, warm hover lift
+  // Grid view (default) — Animal Island Card: NO box-shadow, rounded 20px, GPU-contained
   return (
-    <Link to={`/notes/${note._id}`} className="block h-full">
+    <Link to={`/notes/${note._id}`} className="block h-full note-card-perf">
       <article
         className={cn(
-          "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-4 transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] hover:-translate-y-0.5 hover:border-[var(--animal-border-hover)]",
+          "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-4 animal-card-hover",
           isActive && "ring-2 ring-[var(--animal-primary)]",
           hasCustomColor && "border-[#4a3520]/15",
         )}

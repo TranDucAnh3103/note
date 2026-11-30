@@ -14,7 +14,8 @@
     color: var(--animal-text);
     accent-color: var(--animal-primary);
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: none;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
   }
 
   * {
@@ -28,6 +29,15 @@
   textarea,
   [role="button"] {
     touch-action: manipulation;
+  }
+
+  button,
+  a,
+  nav,
+  header,
+  aside,
+  [role="button"] {
+    -webkit-touch-callout: none;
   }
 
   ::selection {
@@ -69,15 +79,15 @@
   }
 }
 
-/* Animal Island Entrance & Shimmer Keyframes */
+/* Animal Island GPU-Composited Keyframes (Calm, zero eye strain) */
 @keyframes animal-zoom-in {
   from {
     opacity: 0;
-    transform: scale(0.94);
+    transform: translate3d(0, 6px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -93,62 +103,126 @@
 @keyframes animal-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes animal-drawer-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes animal-shimmer {
   0% {
-    transform: translateX(-100%);
+    transform: translate3d(-100%, 0, 0);
   }
   100% {
-    transform: translateX(100%);
+    transform: translate3d(100%, 0, 0);
   }
 }
 
 .animal-shimmer-bar {
   position: relative;
   overflow: hidden;
+  contain: layout style paint;
 }
 
-.animal-shimmer-bar::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 252, 235, 0.22) 45%,
-    rgba(255, 252, 242, 0.55) 50%,
-    rgba(255, 252, 235, 0.22) 55%,
-    transparent 100%
-  );
-  animation: animal-shimmer 1.6s var(--animal-ease) infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .animal-shimmer-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 252, 235, 0.16) 45%,
+      rgba(255, 252, 242, 0.38) 50%,
+      rgba(255, 252, 235, 0.16) 55%,
+      transparent 100%
+    );
+    animation: animal-shimmer 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .dark .animal-shimmer-bar::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(244, 235, 217, 0.04) 45%,
+      rgba(244, 235, 217, 0.1) 50%,
+      rgba(244, 235, 217, 0.04) 55%,
+      transparent 100%
+    );
+  }
 }
 
-.dark .animal-shimmer-bar::after {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(244, 235, 217, 0.06) 45%,
-    rgba(244, 235, 217, 0.14) 50%,
-    rgba(244, 235, 217, 0.06) 55%,
-    transparent 100%
-  );
+/* Hover lift only on true pointer devices (prevents sticky/jumpy touch hover on mobile) */
+.animal-card-hover {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Respect reduced-motion accessibility preference */
+@media (hover: hover) and (pointer: fine) {
+  .animal-card-hover:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: var(--animal-border-hover);
+  }
+}
+
+/* Off-screen rendering optimization for long note grids */
+.note-card-perf {
+  contain: layout style paint;
+}
+
+@supports (content-visibility: auto) {
+  .note-card-perf {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 190px;
+  }
+}
+
+/* Isolated GPU panel containment for modals/drawers */
+.gpu-panel {
+  contain: layout style paint;
+}
+
+/* Spring-damped thumb curve for Switch on modern browsers */
+.animal-switch-thumb {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .animal-switch-thumb {
+    transition-timing-function:
+      linear(0, 0.34 15%, 0.78 35%, 1.04 62%, 1.01 80%, 1),
+      ease;
+  }
+}
+
+/* Respect reduced motion cleanly without 0.01ms flicker */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .animate-animal-zoom-in,
+  .animate-animal-fade-up,
+  .animate-animal-drawer-in,
+  .animate-animal-fade-in {
+    animation: none !important;
+  }
+
+  .animal-card-hover:hover {
+    transform: none;
+  }
+
+  .animal-switch-thumb {
+    transition: border-color 150ms ease;
   }
 }

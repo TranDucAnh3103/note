@@ -122,7 +122,7 @@ export default function StatisticsPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 animate-animal-fade-up">
+    <div className="max-w-6xl mx-auto space-y-6 animate-animal-fade-in">
       <div className="flex items-center gap-3">
         <div className="p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)]">
           <BarChart3 className="h-6 w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
@@ -183,7 +183,7 @@ export default function StatisticsPage() {
                   </span>
                   <div className="flex-1 bg-[var(--animal-bg-secondary)] border border-[var(--animal-border-subtle)] rounded-full h-4 overflow-hidden">
                     <div
-                      className="h-full bg-[var(--animal-primary)] rounded-full transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                      className="h-full bg-[var(--animal-primary)] rounded-full transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                       style={{ width: `${(count / maxNoteCount) * 100}%` }}
                     />
                   </div>
@@ -218,7 +218,7 @@ export default function StatisticsPage() {
                     </span>
                     <div className="flex-1 bg-[var(--animal-bg-secondary)] border border-[var(--animal-border-subtle)] rounded-full h-4 overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        className="h-full rounded-full transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         style={{
                           width: `${(folder.count / maxFolderCount) * 100}%`,
                           backgroundColor: folder.color,

@@ -133,7 +133,7 @@ export default function Header() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <header className="sticky top-0 z-30 border-b-[1.5px] border-[var(--animal-border-subtle)] bg-card/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 border-b-[1.5px] border-[var(--animal-border-subtle)] bg-card pt-[env(safe-area-inset-top)]">
         <div className="flex items-center justify-between h-16 px-3 sm:px-4 gap-2">
           {/* Left section */}
           <div className="flex items-center gap-2 min-w-0">

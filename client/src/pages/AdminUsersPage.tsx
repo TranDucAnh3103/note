@@ -116,7 +116,7 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 animate-animal-fade-up">
+    <div className="max-w-5xl mx-auto space-y-6 animate-animal-fade-in">
       <AlertDialog
         open={Boolean(pendingAction)}
         onOpenChange={(open) => {
