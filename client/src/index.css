@@ -83,7 +83,18 @@
 @keyframes animal-zoom-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.985);
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes animal-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.975);
   }
   to {
     opacity: 1;
@@ -212,6 +223,7 @@
 /* Respect reduced motion cleanly without 0.01ms flicker */
 @media (prefers-reduced-motion: reduce) {
   .animate-animal-zoom-in,
+  .animate-animal-dialog-in,
   .animate-animal-fade-up,
   .animate-animal-drawer-in,
   .animate-animal-fade-in {

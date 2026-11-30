@@ -3,23 +3,23 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { X, Hash, Plus, Sparkles, Check } from "lucide-react";
+import {
+  Hash,
+  Plus,
+  Sparkles,
+  Check,
+  FolderOpen,
+  ChevronDown,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/Dialog";
-import {
-  Button,
-  Input,
-  Textarea,
-  Select,
-  Badge,
-  Label,
-} from "@/components/ui";
+import { Button, Input, Select, Badge, Label } from "@/components/ui";
+import DonutColorPicker from "./DonutColorPicker";
 import {
   useNoteModalStore,
   useFolders,
@@ -31,7 +31,6 @@ import {
 } from "@/hooks";
 import { noteApi } from "@/api/notes";
 import { aiApi } from "@/api/ai";
-import { NOTE_COLORS } from "@/constants";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/store/settingsStore";
 
@@ -58,6 +57,9 @@ export default function NoteModal() {
   const [showTagSuggestions, setShowTagSuggestions] = useState(false);
   const [isFormatting, setIsFormatting] = useState(false);
   const [autoSaveLabel, setAutoSaveLabel] = useState<string | null>(null);
+  const [activeOptionPanel, setActiveOptionPanel] = useState<
+    "folder" | "tags" | null
+  >(null);
 
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -182,11 +184,13 @@ export default function NoteModal() {
       .slice(0, 5);
   }, [tagInput, existingTags, watchedTags]);
 
-  // Reset form when modal opens or mode/note changes
+  // Reset form & keep extra options closed by default when modal opens
   useEffect(() => {
     if (isOpen) {
       setAutoSaveLabel(null);
       setTagInput("");
+      setShowTagSuggestions(false);
+      setActiveOptionPanel(null);
       if (mode === "edit" && note) {
         reset({
           title: note.title,
@@ -285,217 +289,303 @@ export default function NoteModal() {
     }
   };
 
+  const selectedFolderName = useMemo(() => {
+    if (!watchedFolderId || !folders) return null;
+    return folders.find((f) => f._id === watchedFolderId)?.name || null;
+  }, [watchedFolderId, folders]);
+
+  const toggleOptionPanel = (panel: "folder" | "tags") => {
+    setActiveOptionPanel((prev) => (prev === panel ? null : panel));
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={closeModal}>
-      <DialogContent className="sm:max-w-[680px] lg:max-w-[760px]">
-        <DialogHeader>
+      <DialogContent className="w-[calc(100vw-0.75rem)] sm:w-full max-w-[740px] h-[90dvh] sm:h-[min(84dvh,720px)] max-h-[92dvh] flex flex-col p-3.5 sm:p-6 gap-3 overflow-y-auto">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {mode === "edit" ? "Chỉnh sửa ghi chú" : "Tạo ghi chú mới"}
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          {/* Title */}
-          <div>
-            <Label htmlFor="note-title" className="sr-only">
-              Tiêu đề ghi chú
-            </Label>
-            <Input
-              id="note-title"
-              {...register("title")}
-              placeholder="Tiêu đề ghi chú..."
-              className="text-base font-bold"
-              status={errors.title ? "error" : undefined}
-              autoFocus
-            />
-            {errors.title && (
-              <p className="text-xs font-semibold text-[var(--animal-error)] mt-1.5 ml-2">
-                {errors.title.message}
-              </p>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex-1 flex flex-col min-h-0 gap-3"
+        >
+          {/* Unified Spacious Writing Canvas (Title on top, Note content below) */}
+          <div
+            className={cn(
+              "flex-1 flex flex-col min-h-0 rounded-[22px] border-2 overflow-hidden transition-colors duration-200",
+              errors.title
+                ? "border-[var(--animal-error)]"
+                : watchedColor
+                  ? "border-[var(--animal-border)]"
+                  : "border-[var(--animal-border)] bg-[var(--animal-bg-input)] focus-within:border-[var(--animal-primary)]",
             )}
-          </div>
-
-          {/* Content - with dynamic pastel color */}
-          <div>
-            <div className="flex justify-between items-center mb-2 gap-2">
-              <Label htmlFor="note-content">Nội dung</Label>
-              {settings.aiEnabled && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={isFormatting || !watchedContent.trim()}
-                  onClick={handleAiFormat}
-                  className="gap-1.5"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-[var(--animal-primary)]" />
-                  {isFormatting ? "Đang định dạng..." : "AI Format"}
-                </Button>
+            style={
+              watchedColor ? { backgroundColor: watchedColor } : undefined
+            }
+          >
+            {/* Top Title Region */}
+            <div
+              className={cn(
+                "shrink-0 px-4 pt-3.5 pb-2.5 border-b",
+                watchedColor
+                  ? "border-[#4a3520]/15"
+                  : "border-[var(--animal-border-subtle)]",
+              )}
+            >
+              <Label htmlFor="note-title" className="sr-only">
+                Tiêu đề ghi chú
+              </Label>
+              <input
+                id="note-title"
+                type="text"
+                {...register("title")}
+                placeholder="Tiêu đề ghi chú..."
+                className={cn(
+                  "w-full bg-transparent text-[18px] sm:text-xl font-extrabold tracking-tight focus:outline-none",
+                  watchedColor
+                    ? "text-[#4a3520] placeholder:text-[#735b42]/75"
+                    : "text-[var(--animal-text)] placeholder:text-[var(--animal-text-muted)]/70",
+                )}
+              />
+              {errors.title && (
+                <p className="text-xs font-semibold text-[var(--animal-error)] mt-1">
+                  {errors.title.message}
+                </p>
               )}
             </div>
-            <Textarea
+
+            {/* Bottom Note Body Region */}
+            <Label htmlFor="note-content" className="sr-only">
+              Nội dung ghi chú
+            </Label>
+            <textarea
               id="note-content"
               {...register("content")}
               placeholder="Viết nội dung ghi chú của bạn..."
               className={cn(
-                "min-h-[28dvh] sm:min-h-[32vh] resize-y note-content transition-colors duration-200",
-                watchedColor && "text-[#4a3520] placeholder:text-[#735b42]",
+                "flex-1 w-full min-h-0 resize-none bg-transparent px-4 py-3 text-[16px] leading-relaxed focus:outline-none note-content overscroll-contain",
+                watchedColor
+                  ? "text-[#4a3520] placeholder:text-[#735b42]/75"
+                  : "text-[var(--animal-text)] placeholder:text-[var(--animal-text-muted)]/65",
               )}
-              style={
-                watchedColor ? { backgroundColor: watchedColor } : undefined
-              }
             />
-            <div className="flex items-center justify-between mt-1.5 px-1 text-xs text-[var(--animal-text-muted)]">
-              <span>
-                {autoSaveLabel && (
+
+            {/* Subtle Canvas Status Footer */}
+            <div
+              className={cn(
+                "shrink-0 flex items-center justify-between gap-2 px-4 py-2 text-xs border-t",
+                watchedColor
+                  ? "border-[#4a3520]/10 text-[#5f472e]"
+                  : "border-[var(--animal-border-subtle)]/70 text-[var(--animal-text-muted)]",
+              )}
+            >
+              <span className="truncate">
+                {autoSaveLabel ? (
                   <span className="inline-flex items-center gap-1 text-[var(--animal-success-active)] dark:text-[var(--animal-success)] font-semibold">
                     <Check className="h-3.5 w-3.5" />
                     {autoSaveLabel}
                   </span>
+                ) : (
+                  <span className="opacity-80">
+                    {contentStats.words} từ • {contentStats.chars} ký tự
+                  </span>
                 )}
               </span>
-              <span>
-                {contentStats.words} từ • {contentStats.chars} ký tự
-              </span>
-            </div>
-          </div>
 
-          {/* Folder */}
-          <div>
-            <Label htmlFor="note-folder" className="mb-2 block">
-              Thư mục
-            </Label>
-            <Select id="note-folder" {...register("folderId")}>
-              <option value="">Không có thư mục</option>
-              {folders?.map((folder) => (
-                <option key={folder._id} value={folder._id}>
-                  {folder.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          {/* Tags */}
-          <div>
-            <Label htmlFor="note-tag-input" className="mb-2 block">
-              Thẻ (Tags)
-            </Label>
-            <div className="space-y-2 relative">
-              <div className="flex gap-2">
-                <Input
-                  id="note-tag-input"
-                  placeholder="Nhập thẻ và nhấn Enter"
-                  value={tagInput}
-                  onChange={(e) => {
-                    setTagInput(e.target.value);
-                    setShowTagSuggestions(true);
-                  }}
-                  onKeyDown={handleAddTag}
-                  onFocus={() => setShowTagSuggestions(true)}
-                  onBlur={() => {
-                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-                    blurTimerRef.current = setTimeout(
-                      () => setShowTagSuggestions(false),
-                      180,
-                    );
-                  }}
-                  disabled={watchedTags.length >= 10}
-                  className="flex-1"
-                />
+              {settings.aiEnabled && (
                 <Button
                   type="button"
-                  variant="outline"
-                  size="icon"
-                  aria-label="Thêm thẻ"
-                  onClick={() => addTagValue(tagInput)}
-                  disabled={!tagInput.trim() || watchedTags.length >= 10}
+                  variant="ghost"
+                  size="sm"
+                  disabled={isFormatting || !watchedContent.trim()}
+                  onClick={handleAiFormat}
+                  className={cn(
+                    "h-7 px-2.5 gap-1 text-xs",
+                    watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
+                  )}
                 >
-                  <Plus className="h-4 w-4" />
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
+                  {isFormatting ? "Đang sửa..." : "AI Format"}
                 </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Compact Collapsible Option Toggles (Default CLOSED to save writing space) */}
+          <div className="shrink-0 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={activeOptionPanel === "folder"}
+                onClick={() => toggleOptionPanel("folder")}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-3 text-xs font-semibold transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
+                  activeOptionPanel === "folder" || selectedFolderName
+                    ? "border-[var(--animal-primary)]/50 bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
+                    : "border-[var(--animal-border)] bg-[var(--animal-bg-content)] text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)]",
+                )}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span className="max-w-[110px] truncate">
+                  {selectedFolderName || "Thư mục"}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-150",
+                    activeOptionPanel === "folder" && "rotate-180",
+                  )}
+                />
+              </button>
+
+              <DonutColorPicker
+                value={watchedColor}
+                onChange={(color) =>
+                  setValue("color", color, { shouldDirty: true })
+                }
+              />
+
+              <button
+                type="button"
+                aria-expanded={activeOptionPanel === "tags"}
+                onClick={() => toggleOptionPanel("tags")}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-3 text-xs font-semibold transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
+                  activeOptionPanel === "tags" || watchedTags.length > 0
+                    ? "border-[var(--animal-primary)]/50 bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
+                    : "border-[var(--animal-border)] bg-[var(--animal-bg-content)] text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)]",
+                )}
+              >
+                <Hash className="h-3.5 w-3.5" />
+                <span>
+                  {watchedTags.length > 0
+                    ? `Thẻ (${watchedTags.length})`
+                    : "Thẻ"}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-150",
+                    activeOptionPanel === "tags" && "rotate-180",
+                  )}
+                />
+              </button>
+            </div>
+
+            {/* Folder Panel (only shown when toggled open) */}
+            {activeOptionPanel === "folder" && (
+              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 animate-animal-fade-up">
+                <Label htmlFor="note-folder" className="mb-1.5 block text-xs">
+                  Chọn thư mục lưu trữ
+                </Label>
+                <Select id="note-folder" {...register("folderId")}>
+                  <option value="">Không có thư mục</option>
+                  {folders?.map((folder) => (
+                    <option key={folder._id} value={folder._id}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </Select>
               </div>
+            )}
 
-              {showTagSuggestions && tagSuggestions.length > 0 && (
-                <div className="absolute z-50 w-full mt-1 bg-popover border-[1.5px] border-[var(--animal-border)] rounded-[18px] shadow-[var(--animal-shadow-base)] p-1.5">
-                  {tagSuggestions.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm font-medium rounded-[12px] hover:bg-[var(--animal-bg-secondary)] flex items-center gap-2 text-[var(--animal-text)]"
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        handleSelectSuggestion(tag);
-                      }}
-                    >
-                      <Hash className="h-3.5 w-3.5 text-[var(--animal-primary)]" />
-                      {tag}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {watchedTags.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {watchedTags.map((tag) => (
-                    <Badge
-                      key={tag}
-                      variant="secondary"
-                      onRemove={() => handleRemoveTag(tag)}
-                    >
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Color */}
-          <div>
-            <Label className="mb-2 block">Màu nền ghi chú</Label>
-            <div className="flex flex-wrap gap-2.5">
-              {NOTE_COLORS.map((color) => {
-                const selected = watchedColor === color.value;
-                return (
-                  <button
-                    key={color.name}
-                    type="button"
-                    aria-label={`Chọn màu ${color.name}`}
-                    aria-pressed={selected}
-                    onClick={() =>
-                      setValue("color", color.value, { shouldDirty: true })
-                    }
-                    className={cn(
-                      "w-9 h-9 rounded-full border-2 transition-transform duration-150 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-focus-yellow)]",
-                      selected
-                        ? "border-[var(--animal-primary)] ring-2 ring-[var(--animal-primary)]/30 scale-110"
-                        : "border-[var(--animal-border)] hover:scale-105",
-                    )}
-                    style={{
-                      backgroundColor: color.value || "var(--animal-bg-content)",
+            {/* Tags Panel (only shown when toggled open) */}
+            {activeOptionPanel === "tags" && (
+              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 space-y-2 relative animate-animal-fade-up">
+                <Label htmlFor="note-tag-input" className="block text-xs">
+                  Thẻ (tối đa 10 thẻ)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="note-tag-input"
+                    placeholder="Nhập thẻ và nhấn Enter"
+                    value={tagInput}
+                    onChange={(e) => {
+                      setTagInput(e.target.value);
+                      setShowTagSuggestions(true);
                     }}
-                    title={color.name}
+                    onKeyDown={handleAddTag}
+                    onFocus={() => setShowTagSuggestions(true)}
+                    onBlur={() => {
+                      if (blurTimerRef.current)
+                        clearTimeout(blurTimerRef.current);
+                      blurTimerRef.current = setTimeout(
+                        () => setShowTagSuggestions(false),
+                        180,
+                      );
+                    }}
+                    disabled={watchedTags.length >= 10}
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Thêm thẻ"
+                    onClick={() => addTagValue(tagInput)}
+                    disabled={!tagInput.trim() || watchedTags.length >= 10}
                   >
-                    {!color.value && (
-                      <X className="w-4 h-4 text-[var(--animal-text-muted)]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+
+                {showTagSuggestions && tagSuggestions.length > 0 && (
+                  <div className="absolute left-3 right-3 bottom-full mb-1 z-50 bg-popover border-[1.5px] border-[var(--animal-border)] rounded-[18px] shadow-[var(--animal-shadow-base)] p-1.5">
+                    {tagSuggestions.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className="w-full px-3 py-2 text-left text-sm font-medium rounded-[12px] hover:bg-[var(--animal-bg-secondary)] flex items-center gap-2 text-[var(--animal-text)]"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          handleSelectSuggestion(tag);
+                        }}
+                      >
+                        <Hash className="h-3.5 w-3.5 text-[var(--animal-primary)]" />
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {watchedTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {watchedTags.map((tag) => (
+                      <Badge
+                        key={tag}
+                        variant="secondary"
+                        onRemove={() => handleRemoveTag(tag)}
+                      >
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeModal}>
+          <div className="shrink-0 flex items-center justify-end gap-2.5 pt-1 select-none">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeModal}
+              className="flex-1 sm:flex-initial"
+            >
               Hủy
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="flex-1 sm:flex-initial"
+            >
               {isSubmitting
                 ? "Đang lưu..."
                 : mode === "edit"
                   ? "Cập nhật"
                   : "Tạo mới"}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

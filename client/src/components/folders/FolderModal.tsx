@@ -118,7 +118,6 @@ export default function FolderModal() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nhập tên thư mục..."
-              autoFocus
               maxLength={100}
             />
           </div>

@@ -26,28 +26,55 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-lg max-h-[85dvh] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-5 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] gpu-panel animate-animal-zoom-in focus:outline-none",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      <DialogPrimitive.Close
-        aria-label="Đóng hộp thoại"
-        className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--animal-bg-secondary)] text-[var(--animal-text)] transition-colors hover:bg-[var(--animal-border-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2 disabled:pointer-events-none select-none"
-      >
-        <X className="h-4 w-4" />
-        <span className="sr-only">Đóng</span>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </DialogPortal>
-));
+>(({ className, children, onOpenAutoFocus, ...props }, ref) => {
+  const localRef = React.useRef<HTMLDivElement | null>(null);
+
+  const setRefs = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      localRef.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref],
+  );
+
+  return (
+    <DialogPortal>
+      <DialogOverlay />
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 pointer-events-none">
+        <DialogPrimitive.Content
+          ref={setRefs}
+          onOpenAutoFocus={(event) => {
+            if (onOpenAutoFocus) {
+              onOpenAutoFocus(event);
+              return;
+            }
+            // Keep focus inside dialog container without popping mobile virtual keyboard
+            event.preventDefault();
+            localRef.current?.focus({ preventScroll: true });
+          }}
+          className={cn(
+            "pointer-events-auto relative z-50 grid w-full max-w-lg max-h-[92dvh] sm:max-h-[88dvh] gap-4 overflow-y-auto overscroll-contain rounded-[24px] border-2 border-[var(--animal-border)]/80 bg-card p-4 sm:p-6 text-card-foreground shadow-[var(--animal-shadow-lg)] gpu-panel animate-animal-dialog-in will-change-transform focus:outline-none",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+          <DialogPrimitive.Close
+            aria-label="Đóng hộp thoại"
+            className="absolute right-3.5 top-3.5 sm:right-4 sm:top-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--animal-bg-secondary)] text-[var(--animal-text)] transition-colors hover:bg-[var(--animal-border-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2 disabled:pointer-events-none select-none"
+          >
+            <X className="h-4 w-4" />
+            <span className="sr-only">Đóng</span>
+          </DialogPrimitive.Close>
+        </DialogPrimitive.Content>
+      </div>
+    </DialogPortal>
+  );
+});
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({
