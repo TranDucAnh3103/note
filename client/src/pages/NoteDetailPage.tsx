@@ -128,7 +128,7 @@ export default function NoteDetailPage() {
   const hasCustomColor = Boolean(note.color);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-animal-fade-up">
+    <div className="max-w-4xl mx-auto space-y-6 animate-animal-fade-in">
       {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>

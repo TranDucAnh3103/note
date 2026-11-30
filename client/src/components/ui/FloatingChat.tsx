@@ -117,7 +117,7 @@ export default function FloatingChat() {
       {isOpen && (
         <section
           aria-label="Trợ lý AI MemoStack"
-          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-6 md:right-6 z-50 md:w-[390px] h-[min(70dvh,500px)] md:h-[520px] flex flex-col bg-card border-2 border-[var(--animal-border)] rounded-[24px] shadow-[var(--animal-shadow-lg)] overflow-hidden animate-animal-zoom-in"
+          className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-6 md:right-6 z-50 md:w-[390px] h-[min(70dvh,500px)] md:h-[520px] flex flex-col bg-card border-2 border-[var(--animal-border)] rounded-[24px] shadow-[var(--animal-shadow-lg)] overflow-hidden gpu-panel animate-animal-zoom-in"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 bg-[var(--animal-primary)] text-white select-none">
@@ -193,9 +193,9 @@ export default function FloatingChat() {
                   <Bot className="h-4 w-4" />
                 </div>
                 <div className="px-4 py-3 rounded-[18px] bg-card border-[1.5px] border-[var(--animal-border-subtle)] rounded-tl-[6px] flex items-center gap-1.5">
-                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-bounce" />
-                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-bounce [animation-delay:0.2s]" />
-                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-bounce [animation-delay:0.4s]" />
+                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-pulse" />
+                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-pulse [animation-delay:0.25s]" />
+                  <div className="w-2 h-2 rounded-full bg-[var(--animal-primary)] animate-pulse [animation-delay:0.5s]" />
                 </div>
               </div>
             )}

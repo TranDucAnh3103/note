@@ -23,7 +23,7 @@ export default function MobileBottomNav() {
   return (
     <nav
       aria-label="Điều hướng di động"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t-[1.5px] border-[var(--animal-border-subtle)] bg-card/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t-[1.5px] border-[var(--animal-border-subtle)] bg-card pb-[env(safe-area-inset-bottom)]"
     >
       <div className="grid grid-cols-5 items-center h-16 px-2">
         <Link
@@ -57,7 +57,7 @@ export default function MobileBottomNav() {
             type="button"
             onClick={() => openCreateModal(currentFolderId)}
             aria-label={t("note.create")}
-            className="inline-flex h-12 w-12 -mt-4 items-center justify-center rounded-full bg-[var(--animal-primary)] text-white shadow-[0_4px_0_0_var(--animal-shadow-btn)] active:translate-y-[2px] active:shadow-[0_1px_0_0_var(--animal-shadow-btn)] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2"
+            className="inline-flex h-12 w-12 -mt-4 items-center justify-center rounded-full bg-[var(--animal-primary)] text-white shadow-[0_4px_0_0_var(--animal-shadow-btn)] active:translate-y-[2px] active:shadow-[0_1px_0_0_var(--animal-shadow-btn)] transition-[transform,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2"
           >
             <Plus className="h-6 w-6" />
           </button>

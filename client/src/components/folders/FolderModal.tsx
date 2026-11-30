@@ -162,7 +162,7 @@ export default function FolderModal() {
                     aria-pressed={selected}
                     onClick={() => setIcon(iconKey)}
                     className={cn(
-                      "w-10 h-10 rounded-[14px] flex items-center justify-center transition-all border-[1.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                      "w-10 h-10 rounded-[14px] flex items-center justify-center transition-[border-color,background-color,color] duration-150 border-[1.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                       selected
                         ? "border-[var(--animal-primary)] bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
                         : "border-transparent hover:bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",

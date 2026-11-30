@@ -47,7 +47,7 @@ export default function HomePage() {
   ];
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto animate-animal-fade-up">
+    <div className="space-y-8 max-w-7xl mx-auto animate-animal-fade-in">
       {/* Welcome section */}
       {settings.showWelcome && (
         <section className="rounded-[24px] border-2 border-[var(--animal-border-subtle)] bg-card p-6 md:p-8">

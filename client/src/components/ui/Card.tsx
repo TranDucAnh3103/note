@@ -11,10 +11,10 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(
     <div
       ref={ref}
       className={cn(
-        "rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card text-card-foreground transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]",
-        variant === "dashed" && "border-dashed border-2 border-[var(--animal-border)]",
-        hoverable &&
-          "cursor-pointer hover:-translate-y-0.5 hover:border-[var(--animal-border-hover)]",
+        "rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card text-card-foreground",
+        variant === "dashed" &&
+          "border-dashed border-2 border-[var(--animal-border)]",
+        hoverable && "cursor-pointer animal-card-hover",
         className,
       )}
       {...props}

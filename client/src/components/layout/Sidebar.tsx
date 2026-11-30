@@ -99,7 +99,7 @@ export default function Sidebar() {
                 to={item.path}
                 onClick={closeMobileSidebar}
                 className={cn(
-                  "flex items-center gap-3 px-4 py-2.5 rounded-full transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] text-sm font-semibold",
+                  "flex items-center gap-3 px-4 py-2.5 rounded-full transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] text-sm font-semibold",
                   isActive
                     ? "bg-[var(--animal-primary)] text-white shadow-[var(--animal-shadow-sm)]"
                     : "text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)] hover:text-[var(--animal-text)]",
@@ -176,7 +176,7 @@ export default function Sidebar() {
       <div
         aria-hidden="true"
         onClick={closeMobileSidebar}
-        className="fixed inset-0 bg-[#2b2118]/55 backdrop-blur-[2px] animate-animal-fade-in"
+        className="fixed inset-0 bg-[#2b2118]/55 animate-animal-fade-in"
       />
 
       {/* Drawer */}
@@ -184,7 +184,7 @@ export default function Sidebar() {
         role="dialog"
         aria-modal="true"
         aria-label="Menu điều hướng"
-        className="fixed inset-y-0 left-0 w-[min(290px,84vw)] bg-card border-r-2 border-[var(--animal-border)]/70 shadow-[var(--animal-shadow-lg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-slide-in-from-left"
+        className="fixed inset-y-0 left-0 w-[min(290px,84vw)] bg-card border-r-2 border-[var(--animal-border)]/70 shadow-[var(--animal-shadow-lg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] gpu-panel animate-animal-drawer-in"
       >
         {sidebarContent}
       </aside>
