@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { Eye, EyeOff, FileText } from "lucide-react";
+import { useNavigate, useLocation, Link } from "react-router-dom";
+import { ArrowLeft, Eye, EyeOff, FileText } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { authApi } from "@/api/auth";
 import toast from "react-hot-toast";
@@ -17,8 +17,12 @@ const RegisterPage = () => {
   const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const setAuth = useAuthStore((state) => state.setAuth);
   const { isGoogleLoading, handleGoogleAccessToken } = useGoogleSignIn();
+  const redirectTo =
+    (location.state as { from?: { pathname?: string } } | null)?.from
+      ?.pathname || "/";
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -68,12 +72,13 @@ const RegisterPage = () => {
         otp: otp.trim(),
       });
       if (res?.success && res?.token && res?.user) {
-        setAuth(res.user, res.token);
-        if (res.refreshToken) {
-          localStorage.setItem("refreshToken", res.refreshToken);
-        }
+        setAuth(res.user, res.token, {
+          refreshToken: res.refreshToken,
+          accessTokenExpiresAt: res.accessTokenExpiresAt,
+          refreshTokenExpiresAt: res.refreshTokenExpiresAt,
+        });
         toast.success("Đăng ký thành công!");
-        navigate("/");
+        navigate(redirectTo, { replace: true });
       }
     } catch (error: any) {
       toast.error(error?.message || "Đăng ký thất bại");
@@ -243,14 +248,26 @@ const RegisterPage = () => {
           label="Đăng ký nhanh với Google"
         />
 
-        <div className="text-center text-sm text-[var(--animal-text-body)]">
-          Đã có tài khoản?{" "}
-          <Link
-            to="/login"
-            className="font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] hover:underline"
-          >
-            Đăng nhập
-          </Link>
+        <div className="space-y-2 text-center text-sm text-[var(--animal-text-body)]">
+          <div>
+            Đã có tài khoản?{" "}
+            <Link
+              to="/login"
+              state={location.state}
+              className="font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] hover:underline"
+            >
+              Đăng nhập
+            </Link>
+          </div>
+          <div>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--animal-text-muted)] hover:text-[var(--animal-text)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Về trang chủ
+            </Link>
+          </div>
         </div>
       </Card>
     </main>

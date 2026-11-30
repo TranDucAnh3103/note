@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { ensureAuthenticated } from "./authPromptStore";
 
 interface FolderModalState {
   isOpen: boolean;
@@ -24,7 +25,8 @@ export const useFolderModalStore = create<FolderModalState>((set) => ({
   folderName: "",
   folderColor: "#6366f1",
   folderIcon: "folder",
-  openCreateModal: () =>
+  openCreateModal: () => {
+    if (!ensureAuthenticated("tạo thư mục ghi chú")) return;
     set({
       isOpen: true,
       mode: "create",
@@ -32,7 +34,8 @@ export const useFolderModalStore = create<FolderModalState>((set) => ({
       folderName: "",
       folderColor: "#6366f1",
       folderIcon: "folder",
-    }),
+    });
+  },
   openEditModal: (id, name, color, icon) =>
     set({
       isOpen: true,

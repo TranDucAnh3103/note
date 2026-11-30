@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { ensureAuthenticated } from "./authPromptStore";
 
 interface ImportModalState {
   isOpen: boolean;
@@ -10,11 +11,13 @@ interface ImportModalState {
 export const useImportModalStore = create<ImportModalState>((set) => ({
   isOpen: false,
   targetFolderId: null,
-  openModal: (folderId = null) =>
+  openModal: (folderId = null) => {
+    if (!ensureAuthenticated("nhập ghi chú từ tệp")) return;
     set({
       isOpen: true,
       targetFolderId: folderId,
-    }),
+    });
+  },
   closeModal: () =>
     set({
       isOpen: false,

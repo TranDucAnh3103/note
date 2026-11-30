@@ -10,6 +10,7 @@ import {
   Plus,
   SlidersHorizontal,
   X,
+  LogIn,
   LogOut,
   Upload,
   User as UserIcon,
@@ -57,7 +58,7 @@ export default function Header() {
   const { toggleSidebar, toggleMobileSidebar } = useSidebarStore();
   const { openCreateModal } = useNoteModalStore();
   const { openModal: openImportModal } = useImportModalStore();
-  const { user, logout } = useAuthStore();
+  const { user, isAuthenticated, logout } = useAuthStore();
   const {
     searchQuery,
     selectedSort,
@@ -147,7 +148,7 @@ export default function Header() {
             </Button>
 
             {/* Search - Desktop */}
-            {!isMobile && (
+            {!isMobile && isAuthenticated && (
               <div className="relative w-64 lg:w-80">
                 <Search
                   aria-hidden="true"
@@ -178,7 +179,7 @@ export default function Header() {
           {/* Right section */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Search button - Mobile */}
-            {isMobile && (
+            {isMobile && isAuthenticated && (
               <Button
                 variant={isSearchOpen ? "secondary" : "ghost"}
                 size="icon"
@@ -191,34 +192,36 @@ export default function Header() {
             )}
 
             {/* Sort menu */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Sắp xếp theo">
-                  <SlidersHorizontal className="h-5 w-5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuLabel>Sắp xếp theo</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {SORT_OPTIONS.map((option) => {
-                  const active =
-                    selectedSort.value === option.value &&
-                    selectedSort.order === option.order;
-                  return (
-                    <DropdownMenuItem
-                      key={`${option.value}-${option.order}`}
-                      onClick={() => setSelectedSort(option)}
-                      className={cn(
-                        active &&
-                          "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] font-bold",
-                      )}
-                    >
-                      {option.label}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {isAuthenticated && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Sắp xếp theo">
+                    <SlidersHorizontal className="h-5 w-5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuLabel>Sắp xếp theo</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {SORT_OPTIONS.map((option) => {
+                    const active =
+                      selectedSort.value === option.value &&
+                      selectedSort.order === option.order;
+                    return (
+                      <DropdownMenuItem
+                        key={`${option.value}-${option.order}`}
+                        onClick={() => setSelectedSort(option)}
+                        className={cn(
+                          active &&
+                            "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] font-bold",
+                        )}
+                      >
+                        {option.label}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
             {/* Theme toggle */}
             <Button
@@ -255,53 +258,65 @@ export default function Header() {
               <span>{t("note.create_short")}</span>
             </Button>
 
-            {/* User Account menu (Logout is safely nested with confirmation) */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  aria-label="Tài khoản người dùng"
-                  className="border-[1.5px] border-[var(--animal-border)]/70"
-                >
-                  <UserIcon className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60">
-                <div className="px-3 py-2">
-                  <p className="text-sm font-bold text-[var(--animal-text)] truncate">
-                    {user?.username || "Người dùng"}
-                  </p>
-                  <p className="text-xs text-[var(--animal-text-muted)] truncate">
-                    {user?.email || ""}
-                  </p>
-                </div>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate("/settings")}>
-                  <Settings className="h-4 w-4 mr-2" />
-                  {t("app.settings")}
-                </DropdownMenuItem>
-                {user?.role === "admin" && (
-                  <DropdownMenuItem onClick={() => navigate("/admin/users")}>
-                    <ShieldCheck className="h-4 w-4 mr-2" />
-                    {t("admin.users")}
+            {/* User Account menu / Guest Login button */}
+            {isAuthenticated ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    aria-label="Tài khoản người dùng"
+                    className="border-[1.5px] border-[var(--animal-border)]/70"
+                  >
+                    <UserIcon className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <div className="px-3 py-2">
+                    <p className="text-sm font-bold text-[var(--animal-text)] truncate">
+                      {user?.username || "Người dùng"}
+                    </p>
+                    <p className="text-xs text-[var(--animal-text-muted)] truncate">
+                      {user?.email || ""}
+                    </p>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate("/settings")}>
+                    <Settings className="h-4 w-4 mr-2" />
+                    {t("app.settings")}
                   </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => setShowLogoutDialog(true)}
-                  className="text-[var(--animal-error)] focus:text-[var(--animal-error)] focus:bg-[var(--animal-error)]/10"
-                >
-                  <LogOut className="h-4 w-4 mr-2" />
-                  {t("common.logout")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  {user?.role === "admin" && (
+                    <DropdownMenuItem onClick={() => navigate("/admin/users")}>
+                      <ShieldCheck className="h-4 w-4 mr-2" />
+                      {t("admin.users")}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setShowLogoutDialog(true)}
+                    className="text-[var(--animal-error)] focus:text-[var(--animal-error)] focus:bg-[var(--animal-error)]/10"
+                  >
+                    <LogOut className="h-4 w-4 mr-2" />
+                    {t("common.logout")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/login")}
+                className="gap-1.5"
+              >
+                <LogIn className="h-4 w-4" />
+                <span>Đăng nhập</span>
+              </Button>
+            )}
           </div>
         </div>
 
         {/* Mobile search bar */}
-        {isMobile && isSearchOpen && (
+        {isMobile && isAuthenticated && isSearchOpen && (
           <div className="border-t border-[var(--animal-border-subtle)] bg-card px-3 py-3 animate-animal-fade-up">
             <div className="relative">
               <Search

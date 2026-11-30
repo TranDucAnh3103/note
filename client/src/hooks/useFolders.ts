@@ -2,21 +2,25 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { folderApi } from "@/api/folders";
 import type { CreateFolderInput, UpdateFolderInput } from "@/types";
 import toast from "react-hot-toast";
+import { useAuthStore } from "@/store/authStore";
 
 export const FOLDERS_QUERY_KEY = ["folders"];
 
 export const useFolders = () => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     queryKey: FOLDERS_QUERY_KEY,
     queryFn: folderApi.getAll,
+    enabled: isAuthenticated,
   });
 };
 
 export const useFolder = (id: string) => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   return useQuery({
     queryKey: [...FOLDERS_QUERY_KEY, id],
     queryFn: () => folderApi.getById(id),
-    enabled: !!id,
+    enabled: isAuthenticated && !!id,
   });
 };
 

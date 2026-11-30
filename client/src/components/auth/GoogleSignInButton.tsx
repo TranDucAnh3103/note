@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useGoogleLogin } from "@react-oauth/google";
 import { Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -8,9 +8,10 @@ import { cn } from "@/lib/utils";
 import { authApi } from "@/api/auth";
 import { useAuthStore } from "@/store/authStore";
 
-export function useGoogleSignIn(redirectTo = "/") {
+export function useGoogleSignIn(defaultRedirect = "/") {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const setAuth = useAuthStore((state) => state.setAuth);
 
   const handleGoogleAccessToken = async (accessToken: string) => {
@@ -18,12 +19,15 @@ export function useGoogleSignIn(redirectTo = "/") {
       setIsGoogleLoading(true);
       const res: any = await authApi.googleLogin({ accessToken });
       if (res?.success && res?.token && res?.user) {
-        setAuth(res.user, res.token);
-        if (res.refreshToken) {
-          localStorage.setItem("refreshToken", res.refreshToken);
-        }
+        setAuth(res.user, res.token, {
+          refreshToken: res.refreshToken,
+          accessTokenExpiresAt: res.accessTokenExpiresAt,
+          refreshTokenExpiresAt: res.refreshTokenExpiresAt,
+        });
         toast.success("Đăng nhập Google thành công!");
-        navigate(redirectTo);
+        const fromState = (location.state as { from?: { pathname?: string } } | null)
+          ?.from?.pathname;
+        navigate(fromState || defaultRedirect, { replace: true });
       }
     } catch (error: any) {
       toast.error(error?.message || "Lỗi đăng nhập Google");

@@ -18,7 +18,7 @@ const refreshTokenSchema = new mongoose.Schema({
   createdAt: {
     type: Date,
     default: Date.now,
-    expires: 7 * 24 * 60 * 60 // 7 days (TTL index)
+    expires: 30 * 24 * 60 * 60 // 30 days (TTL index)
   }
 });
 
