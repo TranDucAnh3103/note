@@ -217,7 +217,11 @@ if [[ "${KEY_STDIN}" == "true" ]]; then
   [[ -d "${KEY_DIR}" && -w "${KEY_DIR}" ]] || KEY_DIR="${TMP_DIR:-/tmp}"
   TMP_KEY="$(mktemp "${KEY_DIR}/ms-age-key.XXXXXX")"
   chmod 600 "${TMP_KEY}"
-  cat > "${TMP_KEY}"
+  sed '1s/^\xef\xbb\xbf//' | tr -d '\r' | grep -oE 'AGE-SECRET-KEY-1[A-Za-z0-9]+' | head -n1 > "${TMP_KEY}" || true
+  if [[ ! -s "${TMP_KEY}" ]]; then
+    echo "ERROR: Không tìm thấy khóa AGE-SECRET-KEY-1... hợp lệ từ stdin." >&2
+    exit 1
+  fi
   KEY_FILE="${TMP_KEY}"
 fi
 
@@ -239,17 +243,18 @@ if [[ "${NO_PRE_BACKUP}" == "false" && -x "${SCRIPT_DIR}/backup-mongo-gdrive.sh"
   "${SCRIPT_DIR}/backup-mongo-gdrive.sh" --local-only
 fi
 
-RESTORE_ARGS=(--username="${DB_USER}" --password="$MONGO_PWD" --authenticationDatabase=admin --archive --gzip)
+RESTORE_EXTRA=()
 if [[ "${DROP_COLLECTIONS}" == "true" ]]; then
-  RESTORE_ARGS+=(--drop)
+  RESTORE_EXTRA+=(--drop)
 fi
 if [[ -n "${TARGET_DB}" && "${TARGET_DB}" != "${DB_NAME}" ]]; then
-  RESTORE_ARGS+=(--nsFrom="${DB_NAME}.*" --nsTo="${TARGET_DB}.*")
+  RESTORE_EXTRA+=("--nsFrom=${DB_NAME}.*" "--nsTo=${TARGET_DB}.*")
 fi
 
 echo "Đang khôi phục ${BACKUP_FILE} -> container ${CONTAINER_NAME} (db=${TARGET_DB:-$DB_NAME}) ..."
 age -d -i "${KEY_FILE}" "${BACKUP_FILE}" \
-  | docker exec -i -e MONGO_PWD="${DB_PASS}" "${CONTAINER_NAME}" sh -c \
-      "mongorestore ${RESTORE_ARGS[*]}"
+  | docker exec -i -e MONGO_USER="${DB_USER}" -e MONGO_PWD="${DB_PASS}" "${CONTAINER_NAME}" sh -c \
+      'exec mongorestore --username="$MONGO_USER" --password="$MONGO_PWD" --authenticationDatabase=admin --archive --gzip "$@"' \
+      _ "${RESTORE_EXTRA[@]}"
 
 echo "Restore MemoStack hoàn tất."
