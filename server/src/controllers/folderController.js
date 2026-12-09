@@ -1,5 +1,12 @@
 const folderService = require('../services/folderService');
+const chunkService = require('../services/chunkService');
 const { sendSuccess, sendError } = require('../utils/response');
+
+const refreshUserChunksBg = (userId) => {
+  chunkService.rebuildChunksForUser(userId).catch((err) => {
+    console.error('Chunk index refresh error on folder change:', err.message);
+  });
+};
 
 exports.getAllFolders = async (req, res, next) => {
   try {
@@ -33,8 +40,10 @@ exports.createFolder = async (req, res, next) => {
 
 exports.updateFolder = async (req, res, next) => {
   try {
-    const folder = await folderService.update(req.params.id, req.user._id.toString(), req.body);
+    const userId = req.user._id.toString();
+    const folder = await folderService.update(req.params.id, userId, req.body);
     if (!folder) return sendError(res, 'Folder not found', 404);
+    refreshUserChunksBg(userId);
     sendSuccess(res, folder);
   } catch (error) {
     next(error);
@@ -43,8 +52,10 @@ exports.updateFolder = async (req, res, next) => {
 
 exports.deleteFolder = async (req, res, next) => {
   try {
-    const folder = await folderService.delete(req.params.id, req.user._id.toString());
+    const userId = req.user._id.toString();
+    const folder = await folderService.delete(req.params.id, userId);
     if (!folder) return sendError(res, 'Folder not found', 404);
+    refreshUserChunksBg(userId);
     sendSuccess(res, { message: 'Folder deleted successfully' });
   } catch (error) {
     next(error);

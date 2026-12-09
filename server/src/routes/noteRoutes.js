@@ -9,6 +9,18 @@ const {
   notesQueryValidation,
 } = require('../validators');
 
+// GET /api/notes/chunks - Query pre-indexed tag/folder/title chunks (must be before /:id)
+router.get('/chunks', noteController.getNoteChunks);
+
+// POST /api/notes/chunks/rebuild - Rebuild chunks for current user
+router.post('/chunks/rebuild', noteController.rebuildNoteChunks);
+
+// POST /api/notes/chunks/sort - Sort notes inside a chunk (and optionally persist order)
+router.post('/chunks/sort', noteController.sortNoteChunk);
+
+// POST /api/notes/chunks/merge - Merge similar/grouped notes inside a chunk or explicit noteIds
+router.post('/chunks/merge', noteController.mergeNoteChunk);
+
 // GET /api/notes/tags - Get all tags (must be before /:id)
 router.get('/tags', noteController.getAllTags);
 

@@ -78,6 +78,9 @@ noteSchema.index({ isPinned: -1, createdAt: -1 });
 noteSchema.index({ isArchived: 1, createdAt: -1 });
 noteSchema.index({ tags: 1 });
 noteSchema.index({ userId: 1 });
+// MongoDB 4.4 compound indexes for fast chunk rebuilds & filtered scans
+noteSchema.index({ userId: 1, deletedAt: 1, isArchived: 1, folderId: 1, isPinned: -1, updatedAt: -1 });
+noteSchema.index({ userId: 1, deletedAt: 1, isArchived: 1, tags: 1, updatedAt: -1 });
 
 // Virtual for preview (first 150 chars of content)
 noteSchema.virtual('preview').get(function () {
