@@ -186,5 +186,10 @@ NoteSYS/
 ## 📄 License
 MIT License - Sử dụng tự do cho mục đích học tập và phát triển.
 
+---
+
+## 🔐 Backup & Khôi phục Dữ liệu (Homeserver)
+Xem hướng dẫn chi tiết khôi phục MongoDB (`noteapp`) từ Windows (`--key-stdin`, không lưu Private Key lên VPS) và khôi phục nhanh không cần gõ lệnh qua Discord OTP tại [docs/encrypted-gdrive-mongo-backup.md](./docs/encrypted-gdrive-mongo-backup.md).
+
 ## 👨‍💻 Author
 Developed with ❤️ by **TranDucAnh3103** - Cập nhật cho trải nghiệm ghi chú hiện đại & thông minh.
