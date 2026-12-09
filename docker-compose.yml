@@ -1,5 +1,3 @@
-version: '3.8'
-
 networks:
   memostack_net:
     driver: bridge
@@ -10,10 +8,14 @@ volumes:
 
 services:
   # 1. Cơ sở dữ liệu: Chạy nội bộ trên Home Server, data lưu vào volume ổ cứng vật lý
+  # Sử dụng Mongo 4.4 để tương thích với CPU Pentium/Celeron (không yêu cầu tập lệnh AVX)
   database:
-    image: mongo:7.0
+    image: mongo:4.4
     container_name: memostack-db
     restart: always
+    mem_limit: 256m
+    memswap_limit: 512m
+    stop_grace_period: 20s
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${DB_USER:-memouser}
       MONGO_INITDB_ROOT_PASSWORD: ${DB_PASSWORD:-securepassword123}
@@ -22,15 +24,33 @@ services:
       - db_data:/data/db
     networks:
       - memostack_net
+    healthcheck:
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     # KHÔNG mở ports ra ngoài Host để chống trùng port và bảo mật tuyệt đối
 
-  # 2. Backend: Package build sẵn từ GitHub Actions (GHCR)
+  # 2. Backend duy nhất: Package build sẵn từ GitHub Actions (GHCR),
+  # nhận traffic từ Host Nginx Reverse Proxy (127.0.0.1:5000) và auto-update qua homeserver-watchtower
   backend:
     image: ghcr.io/tranducanh3103/note-backend:latest
     container_name: memostack-api
     restart: always
+    mem_limit: 220m
+    memswap_limit: 440m
+    stop_grace_period: 15s
     depends_on:
-      - database
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5000:5000"
     environment:
       PORT: 5000
       NODE_ENV: production
@@ -51,34 +71,8 @@ services:
       - memostack_net
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
-
-  # 3. Nginx Reverse Proxy
-  nginx:
-    image: nginx:alpine
-    container_name: memostack-nginx
-    restart: always
-    depends_on:
-      - backend
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    ports:
-      # CHỈ BIND VÀO 127.0.0.1 và dùng port 8088 -> Tuyệt đối không xung đột port 80/443 của host
-      - "127.0.0.1:8088:80"
-    networks:
-      - memostack_net
-
-  # 4. Watchtower: Tự động kiểm tra GHCR và cập nhật container khi có commit mới
-  watchtower:
-    image: containrrr/watchtower
-    container_name: memostack-watchtower
-    restart: always
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      # Mount file auth nếu package trên GHCR ở chế độ Private (tùy chọn)
-      - ~/.docker/config.json:/config.json:ro
-    environment:
-      - WATCHTOWER_CLEANUP=true
-      - WATCHTOWER_POLL_INTERVAL=60 # Kiểm tra mỗi 60 giây
-      - WATCHTOWER_LABEL_ENABLE=true # Chỉ tự động update container có label enable
-    networks:
-      - memostack_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
