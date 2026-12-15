@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Settings,
@@ -13,12 +14,15 @@ import {
   CheckCircle2,
   Unlink,
   UserCheck,
+  RefreshCw,
+  Download,
 } from "lucide-react";
 import {
   useSettingsStore,
   useI18n,
   NOTES_QUERY_KEY,
   FOLDERS_QUERY_KEY,
+  NOTE_STATS_QUERY_KEY,
 } from "../hooks";
 import {
   Input,
@@ -48,6 +52,8 @@ import {
 import toast from "react-hot-toast";
 import { useAuthStore } from "../store/authStore";
 import { authApi } from "../api/auth";
+import { aiApi } from "../api/ai";
+import { noteApi } from "../api/notes";
 import { cn } from "@/lib/utils";
 
 const SettingsPage = () => {
@@ -68,15 +74,25 @@ const SettingsPage = () => {
   const [aiProvider, setAiProvider] = useState<string>(
     user?.aiConfig?.provider || "default",
   );
+  const [aiBaseUrl, setAiBaseUrl] = useState<string>(
+    user?.aiConfig?.baseUrl || "",
+  );
   const [aiApiKey, setAiApiKey] = useState<string>(
     user?.aiConfig?.apiKey || "",
   );
   const [aiModel, setAiModel] = useState<string>(user?.aiConfig?.model || "");
+  const [aiFastModel, setAiFastModel] = useState<string>(
+    user?.aiConfig?.fastModel || "",
+  );
   const [showApiKey, setShowApiKey] = useState(false);
   const [isSavingAi, setIsSavingAi] = useState(false);
+  const [isTestingAi, setIsTestingAi] = useState(false);
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [aiConnectionNote, setAiConnectionNote] = useState<string | null>(null);
 
   const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
   const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
   const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
   const [showUnlinkGoogleDialog, setShowUnlinkGoogleDialog] = useState(false);
   const [isUnlinkingGoogle, setIsUnlinkingGoogle] = useState(false);
@@ -129,39 +145,95 @@ const SettingsPage = () => {
   useEffect(() => {
     if (user?.aiConfig) {
       setAiProvider(user.aiConfig.provider || "default");
+      setAiBaseUrl(user.aiConfig.baseUrl || "");
       setAiApiKey(user.aiConfig.apiKey || "");
       setAiModel(user.aiConfig.model || "");
+      setAiFastModel(user.aiConfig.fastModel || "");
     }
   }, [user?.aiConfig]);
+
+  const handleTestAiConnection = async () => {
+    if (isTestingAi) return;
+    setIsTestingAi(true);
+    setAiConnectionNote(null);
+    try {
+      const res = await aiApi.listModels({
+        provider: aiProvider,
+        baseUrl:
+          aiProvider === "9router-local" ||
+          aiProvider === "9router-cloud" ||
+          aiProvider === "9router"
+            ? aiBaseUrl.trim()
+            : undefined,
+        apiKey: aiApiKey.trim() || undefined,
+      });
+      setDiscoveredModels(res.models || []);
+      if (!aiModel && res.models?.length > 0) {
+        setAiModel(res.models[0]);
+      }
+      setAiConnectionNote(
+        `Kết nối thành công tới ${res.baseUrl} (${res.models.length} model)`,
+      );
+      toast.success(`Đã tải ${res.models.length} model từ AI gateway`);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể kết nối tới AI gateway";
+      setAiConnectionNote(msg);
+      toast.error(msg);
+    } finally {
+      setIsTestingAi(false);
+    }
+  };
 
   const handleSaveAiConfig = async () => {
     if (!user || isSavingAi) return;
     setIsSavingAi(true);
     try {
-      const payload: { provider?: string; apiKey?: string; model?: string } =
-        {
-          provider: aiProvider,
-          model: aiModel.trim(),
-        };
+      const payload: {
+        provider?: string;
+        baseUrl?: string;
+        apiKey?: string;
+        model?: string;
+        fastModel?: string;
+      } = {
+        provider: aiProvider,
+        baseUrl:
+          aiProvider === "9router-local" ||
+          aiProvider === "9router-cloud" ||
+          aiProvider === "9router"
+            ? aiBaseUrl.trim()
+            : "",
+        model: aiModel.trim(),
+        fastModel: aiFastModel.trim(),
+      };
       if (aiProvider !== "default" && aiApiKey.trim()) {
         payload.apiKey = aiApiKey.trim();
       }
-      await authApi.updateMe({ aiConfig: payload });
-      updateAuth({
-        ...user,
-        aiConfig: {
-          ...user.aiConfig,
-          provider: aiProvider,
-          model: aiModel.trim(),
-          apiKey: payload.apiKey,
-          hasApiKey: Boolean(
-            payload.apiKey || user.aiConfig?.hasApiKey,
-          ),
-        },
-      });
+      const res = (await authApi.updateMe({ aiConfig: payload })) as {
+        success?: boolean;
+        data?: typeof user;
+      };
+      if (res?.data) {
+        updateAuth(res.data);
+      } else {
+        updateAuth({
+          ...user,
+          aiConfig: {
+            ...user.aiConfig,
+            provider: aiProvider,
+            baseUrl: payload.baseUrl,
+            model: aiModel.trim(),
+            fastModel: aiFastModel.trim(),
+            apiKey: payload.apiKey,
+            hasApiKey: Boolean(payload.apiKey || user.aiConfig?.hasApiKey),
+          },
+        });
+      }
       toast.success("Đã lưu cấu hình AI");
-    } catch {
-      toast.error("Lỗi khi lưu cấu hình AI");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Lỗi khi lưu cấu hình AI",
+      );
     } finally {
       setIsSavingAi(false);
     }
@@ -190,6 +262,7 @@ const SettingsPage = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: NOTE_STATS_QUERY_KEY }),
       ]);
       toast.success(t("settings.trash_empty"));
       setShowEmptyTrashDialog(false);
@@ -533,25 +606,74 @@ const SettingsPage = () => {
           </div>
 
           {settings.aiEnabled && (
-            <div className="space-y-4 border-t border-[var(--animal-border-subtle)] pt-4 max-w-md">
+            <div className="space-y-4 border-t border-[var(--animal-border-subtle)] pt-4 max-w-lg">
               <div className="space-y-2">
-                <Label htmlFor="aiProvider">Nhà cung cấp</Label>
+                <Label htmlFor="aiProvider">Chế độ kết nối AI / 9Router</Label>
                 <Select
                   id="aiProvider"
                   value={aiProvider}
-                  onChange={(e) => setAiProvider(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setAiProvider(next);
+                    setAiConnectionNote(null);
+                    if (next === "9router-local" && !aiBaseUrl) {
+                      setAiBaseUrl("http://localhost:20128/v1");
+                    } else if (next === "9router-cloud" && !aiBaseUrl) {
+                      setAiBaseUrl("https://api.9router.com/v1");
+                    }
+                  }}
                 >
-                  <option value="default">Mặc định hệ thống</option>
+                  <option value="default">
+                    9Router Server (Tự host mặc định trên server)
+                  </option>
+                  <option value="9router-local">
+                    9Router Cá nhân / Self-hosted (Nhập URL riêng)
+                  </option>
+                  <option value="9router-cloud">
+                    9Router Cloud (api.9router.com)
+                  </option>
                   <option value="xkiro">Xkiro</option>
-                  <option value="9router">9Router</option>
                   <option value="openrouter">OpenRouter</option>
                 </Select>
+                <p className="text-xs text-[var(--animal-text-muted)]">
+                  {aiProvider === "default"
+                    ? "Sử dụng gateway 9Router tự host cấu hình sẵn trên máy chủ MemoStack."
+                    : aiProvider === "9router-local"
+                      ? "Kết nối tới 9Router chạy trên máy cá nhân hoặc mạng LAN/Tunnel của bạn."
+                      : aiProvider === "9router-cloud" ||
+                          aiProvider === "9router"
+                        ? "Kết nối tới 9Router Cloud bằng API Key tài khoản của bạn."
+                        : "Kết nối bằng API Key cá nhân của nhà cung cấp đã chọn."}
+                </p>
               </div>
+
+              {(aiProvider === "9router-local" ||
+                aiProvider === "9router-cloud" ||
+                aiProvider === "9router") && (
+                <div className="space-y-2">
+                  <Label htmlFor="aiBaseUrl">Endpoint URL (kèm /v1)</Label>
+                  <Input
+                    id="aiBaseUrl"
+                    value={aiBaseUrl}
+                    onChange={(e) => setAiBaseUrl(e.target.value)}
+                    placeholder={
+                      aiProvider === "9router-local"
+                        ? "http://localhost:20128/v1"
+                        : "https://api.9router.com/v1"
+                    }
+                  />
+                </div>
+              )}
 
               {aiProvider !== "default" && (
                 <>
                   <div className="space-y-2">
-                    <Label htmlFor="aiApiKey">API Key</Label>
+                    <Label htmlFor="aiApiKey">
+                      API Key{" "}
+                      {aiProvider === "9router-local"
+                        ? "(tùy chọn nếu gateway nội bộ không khóa)"
+                        : ""}
+                    </Label>
                     <div className="relative">
                       <Input
                         id="aiApiKey"
@@ -561,7 +683,7 @@ const SettingsPage = () => {
                         placeholder={
                           user?.aiConfig?.hasApiKey
                             ? "Đã lưu API Key (nhập mới để thay đổi)"
-                            : "Nhập API Key của bạn..."
+                            : "Nhập API Key..."
                         }
                         className="pr-11"
                       />
@@ -580,23 +702,68 @@ const SettingsPage = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="aiModel">
-                      Tên Model (vd: gpt-4o, claude-3...)
-                    </Label>
-                    <Input
-                      id="aiModel"
-                      value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)}
-                      placeholder="Nhập tên Model..."
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="aiModel">Model chính (Agent &amp; Soạn)</Label>
+                      <Input
+                        id="aiModel"
+                        list="ai-models-datalist"
+                        value={aiModel}
+                        onChange={(e) => setAiModel(e.target.value)}
+                        placeholder="vd: minimax/minimax-m2.7"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="aiFastModel">
+                        Model nhanh (Gợi ý Tag)
+                      </Label>
+                      <Input
+                        id="aiFastModel"
+                        list="ai-models-datalist"
+                        value={aiFastModel}
+                        onChange={(e) => setAiFastModel(e.target.value)}
+                        placeholder="Mặc định dùng Model chính"
+                      />
+                    </div>
                   </div>
+
+                  <datalist id="ai-models-datalist">
+                    {discoveredModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
                 </>
               )}
 
-              <Button onClick={handleSaveAiConfig} disabled={isSavingAi}>
-                {isSavingAi ? "Đang lưu..." : "Lưu cấu hình AI"}
-              </Button>
+              {aiConnectionNote && (
+                <p className="text-xs font-semibold text-[var(--animal-text-body)] rounded-[14px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 px-3 py-2">
+                  {aiConnectionNote}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button onClick={handleSaveAiConfig} disabled={isSavingAi}>
+                  {isSavingAi ? "Đang lưu..." : "Lưu cấu hình AI"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleTestAiConnection}
+                  disabled={isTestingAi}
+                  className="gap-1.5"
+                >
+                  <RefreshCw
+                    className={cn(
+                      "h-4 w-4",
+                      isTestingAi && "animate-spin",
+                    )}
+                  />
+                  <span>
+                    {isTestingAi ? "Đang kiểm tra..." : "Kiểm tra & Tải model"}
+                  </span>
+                </Button>
+              </div>
             </div>
           )}
         </CardContent>
@@ -693,7 +860,7 @@ const SettingsPage = () => {
         </CardContent>
       </Card>
 
-      {/* Trash Settings */}
+      {/* Trash & Data Backup Settings */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -702,7 +869,41 @@ const SettingsPage = () => {
           </CardTitle>
           <CardDescription>{t("settings.trash_desc")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <Link to="/trash">
+            <Button variant="outline" className="gap-2">
+              <Trash2 className="h-4 w-4" />
+              {t("trash.view_trash")}
+            </Button>
+          </Link>
+          <Button
+            variant="outline"
+            className="gap-2"
+            disabled={isExportingZip}
+            onClick={async () => {
+              if (isExportingZip) return;
+              setIsExportingZip(true);
+              try {
+                await noteApi.downloadBackupZip();
+                toast.success("Đã tải xuống bản sao lưu toàn bộ (.zip)");
+              } catch (err: unknown) {
+                toast.error(
+                  err instanceof Error
+                    ? err.message
+                    : "Không thể tạo file sao lưu",
+                );
+              } finally {
+                setIsExportingZip(false);
+              }
+            }}
+          >
+            <Download className="h-4 w-4 text-[var(--animal-primary)]" />
+            <span>
+              {isExportingZip
+                ? "Đang nén dữ liệu..."
+                : "Sao lưu toàn bộ ghi chú (.zip)"}
+            </span>
+          </Button>
           <Button
             variant="destructive"
             className="gap-2"

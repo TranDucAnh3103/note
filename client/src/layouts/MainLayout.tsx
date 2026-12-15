@@ -1,5 +1,11 @@
 import { ReactNode, useEffect } from "react";
-import { Sidebar, Header, MobileBottomNav } from "@/components/layout";
+import { RefreshCw, WifiOff } from "lucide-react";
+import {
+  Sidebar,
+  Header,
+  MobileBottomNav,
+  CommandPalette,
+} from "@/components/layout";
 import {
   NoteModal,
   ImportNoteModal,
@@ -8,7 +14,11 @@ import {
 import { FolderModal } from "@/components/folders";
 import { FloatingChat } from "@/components/ui";
 import { LoginPromptDialog } from "@/components/auth";
-import { useCopyProtection, useKeyboardShortcuts } from "@/hooks";
+import {
+  useCopyProtection,
+  useKeyboardShortcuts,
+  useOfflineSync,
+} from "@/hooks";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useAuthStore } from "@/store/authStore";
 import { authApi } from "@/api/auth";
@@ -28,6 +38,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const token = useAuthStore((state) => state.token);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const updateAuth = useAuthStore((state) => state.updateAuth);
+  const { isOnline, pendingCount, isSyncing, syncNow } = useOfflineSync();
 
   useEffect(() => {
     if (!token) return;
@@ -65,11 +76,46 @@ export default function MainLayout({ children }: MainLayoutProps) {
         {/* Header */}
         <Header />
 
+        {isAuthenticated && (!isOnline || pendingCount > 0) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--animal-border-subtle)] bg-[var(--animal-warning)]/15 px-4 py-2 text-xs font-bold text-[var(--animal-text)]"
+          >
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-4 w-4 text-[var(--animal-warning)] shrink-0" />
+              <span>
+                {!isOnline
+                  ? "Đang ở chế độ ngoại tuyến (Offline) — thay đổi sẽ được xếp hàng đồng bộ khi có mạng."
+                  : `Có ${pendingCount} thay đổi ngoại tuyến đang chờ đồng bộ.`}
+              </span>
+              {pendingCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-card border border-[var(--animal-border-subtle)] tabular-nums">
+                  {pendingCount} chờ gửi
+                </span>
+              )}
+            </div>
+            {isOnline && pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => syncNow()}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--animal-primary)] px-3 py-1 text-white font-bold hover:opacity-90 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={isSyncing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
+                />
+                <span>{isSyncing ? "Đang đồng bộ..." : "Đồng bộ ngay"}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Page content */}
-        <main
+          <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto overscroll-contain p-4 md:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 focus:outline-none"
+          className="flex-1 overflow-y-auto overscroll-contain p-4 md:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 focus-visible:outline-2 focus-visible:outline-[var(--animal-primary)] focus-visible:outline-offset-[-2px]"
         >
           {children}
         </main>
@@ -86,6 +132,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
           <ImportNoteModal />
           <FolderModal />
           <NoteDeleteDialog />
+          <CommandPalette />
         </>
       )}
       {settings.aiEnabled && <FloatingChat />}

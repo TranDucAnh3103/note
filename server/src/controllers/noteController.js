@@ -1,4 +1,5 @@
 const noteService = require('../services/noteService');
+const folderService = require('../services/folderService');
 const chunkService = require('../services/chunkService');
 const embeddingService = require('../services/embeddingService');
 const { sendSuccess, sendError } = require('../utils/response');
@@ -7,6 +8,43 @@ const refreshUserChunksBg = (userId) => {
   chunkService.rebuildChunksForUser(userId).catch((err) => {
     console.error('Chunk index refresh error:', err.message);
   });
+};
+
+const deleteEmbeddingsBg = (noteIds) => {
+  for (const id of noteIds) {
+    embeddingService.deleteNoteEmbeddings(String(id)).catch((err) =>
+      console.error('Vector DB error on delete:', err.message)
+    );
+  }
+};
+
+exports.getStats = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const [noteStats, folders, tags] = await Promise.all([
+      noteService.getStats(userId),
+      folderService.getAll({ userId }),
+      noteService.getAllTags(userId),
+    ]);
+
+    const byFolder = folders
+      .map((f) => ({
+        id: f._id.toString(),
+        name: f.name,
+        color: f.color,
+        count: f.notesCount || 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    sendSuccess(res, {
+      ...noteStats,
+      totalFolders: folders.length,
+      totalTags: tags.length,
+      byFolder,
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 /**
@@ -158,8 +196,28 @@ exports.restoreNote = async (req, res, next) => {
     const userId = req.user._id.toString();
     const note = await noteService.restore(req.params.id, userId);
     if (!note) return sendError(res, 'Note not found in trash', 404);
+    embeddingService.processAndStoreNote(note).catch((err) =>
+      console.error('Vector DB error on restore:', err.message)
+    );
     refreshUserChunksBg(userId);
     sendSuccess(res, note);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.bulkRestoreNotes = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const { noteIds } = req.body;
+    const notes = await noteService.bulkRestore(noteIds, userId);
+    for (const note of notes) {
+      embeddingService.processAndStoreNote(note).catch((err) =>
+        console.error('Vector DB error on bulk restore:', err.message)
+      );
+    }
+    refreshUserChunksBg(userId);
+    sendSuccess(res, { restoredCount: notes.length, notes });
   } catch (error) {
     next(error);
   }
@@ -170,6 +228,9 @@ exports.bulkDelete = async (req, res, next) => {
     const userId = req.user._id.toString();
     const { noteIds } = req.body;
     const deletedCount = await noteService.bulkDelete(noteIds, userId);
+    if (Array.isArray(noteIds) && noteIds.length > 0) {
+      deleteEmbeddingsBg(noteIds);
+    }
     refreshUserChunksBg(userId);
     sendSuccess(res, { deletedCount });
   } catch (error) {
@@ -177,21 +238,57 @@ exports.bulkDelete = async (req, res, next) => {
   }
 };
 
+exports.permanentDeleteSingle = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const result = await noteService.permanentDelete([req.params.id], userId);
+    if (result.deletedCount === 0) {
+      return sendError(res, 'Note not found in trash', 404);
+    }
+    deleteEmbeddingsBg(result.deletedNotes.map((n) => n._id));
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.permanentDeleteNotes = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const { noteIds } = req.body;
+    const result = await noteService.permanentDelete(noteIds, userId);
+    if (result.deletedNotes.length > 0) {
+      deleteEmbeddingsBg(result.deletedNotes.map((n) => n._id));
+    }
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.undoPermanentDelete = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const { notes } = req.body;
+    const result = await noteService.undoPermanentDelete(notes, userId);
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 exports.emptyTrash = async (req, res, next) => {
   try {
-    const noteIds = await noteService.emptyTrash(req.user._id.toString());
-    
-    // Delete from pgvector
-    if (noteIds.length > 0) {
-      const embeddingService = require('../services/embeddingService');
-      for (const id of noteIds) {
-        embeddingService.deleteNoteEmbeddings(id).catch(err => 
-          console.error('Vector DB error on delete:', err.message)
-        );
-      }
+    const userId = req.user._id.toString();
+    const result = await noteService.emptyTrash(userId);
+    if (result.deletedNotes.length > 0) {
+      deleteEmbeddingsBg(result.deletedNotes.map((n) => n._id));
     }
-    
-    sendSuccess(res, { deletedCount: noteIds.length });
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
   } catch (error) {
     next(error);
   }
@@ -228,6 +325,87 @@ exports.mergeNoteChunk = async (req, res, next) => {
   try {
     const result = await chunkService.mergeNotes(req.user._id.toString(), req.body || {});
     sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.bulkArchive = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const { noteIds, isArchived } = req.body || {};
+    const result = await noteService.bulkArchive(noteIds, isArchived, userId);
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.bulkTag = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const { noteIds, addTags, removeTags } = req.body || {};
+    const result = await noteService.bulkTag(noteIds, addTags, removeTags, userId);
+    refreshUserChunksBg(userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getBacklinks = async (req, res, next) => {
+  try {
+    const backlinks = await noteService.getBacklinks(
+      req.params.id,
+      req.user._id.toString()
+    );
+    if (backlinks === null) return sendError(res, 'Note not found', 404);
+    sendSuccess(res, backlinks);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.getRevisions = async (req, res, next) => {
+  try {
+    const revisions = await noteService.getRevisions(
+      req.params.id,
+      req.user._id.toString()
+    );
+    if (revisions === null) return sendError(res, 'Note not found', 404);
+    sendSuccess(res, revisions);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.restoreRevision = async (req, res, next) => {
+  try {
+    const userId = req.user._id.toString();
+    const note = await noteService.restoreRevision(
+      req.params.id,
+      req.params.revisionId,
+      userId
+    );
+    if (!note) return sendError(res, 'Revision or note not found', 404);
+    embeddingService.processAndStoreNote(note).catch(() => {});
+    refreshUserChunksBg(userId);
+    sendSuccess(res, note);
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.exportArchiveZip = async (req, res, next) => {
+  try {
+    const { filename, buffer } = await noteService.buildExportArchiveZip(
+      req.user._id.toString()
+    );
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length);
+    res.send(buffer);
   } catch (error) {
     next(error);
   }

@@ -6,6 +6,7 @@ import {
   useThemeStore,
   useImportModalStore,
   useSettingsStore,
+  useCommandPaletteStore,
 } from "@/store";
 
 interface KeyboardShortcut {
@@ -113,6 +114,12 @@ export const useKeyboardShortcuts = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        useCommandPaletteStore.getState().togglePalette();
+        return;
+      }
 
       const target = e.target as HTMLElement | null;
       const isInputFocused = Boolean(

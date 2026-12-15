@@ -20,6 +20,7 @@ const PUBLIC_AUTH_PATHS = [
   "/auth/send-otp",
   "/auth/google",
   "/auth/refresh-token",
+  "/public/",
 ];
 
 type RefreshResult =

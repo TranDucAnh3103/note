@@ -4,13 +4,14 @@ import {
   Home,
   FileText,
   Archive,
+  Trash2,
   Tag,
   X,
   Settings,
   BarChart3,
   ShieldCheck,
 } from "lucide-react";
-import { useFolders, useTags, useIsMobile, useI18n } from "@/hooks";
+import { useFolders, useTags, useNoteStats, useIsMobile, useI18n } from "@/hooks";
 import { useSidebarStore } from "@/store";
 import { useAuthStore } from "@/store/authStore";
 import { useSettingsStore } from "@/store/settingsStore";
@@ -24,6 +25,8 @@ export default function Sidebar() {
   const { settings } = useSettingsStore();
   const { data: folders, isLoading: foldersLoading } = useFolders();
   const { data: tags } = useTags();
+  const { data: noteStats } = useNoteStats();
+  const trashCount = noteStats?.trashedCount || 0;
   const isMobile = useIsMobile();
   const { user } = useAuthStore();
   const { t } = useI18n();
@@ -40,10 +43,21 @@ export default function Sidebar() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isMobile, isMobileOpen, closeMobileSidebar]);
 
-  const navItems = [
+  const navItems: Array<{
+    path: string;
+    label: string;
+    icon: typeof Home;
+    badge?: number;
+  }> = [
     { path: "/", label: t("app.home"), icon: Home },
     { path: "/notes", label: t("app.notes"), icon: FileText },
     { path: "/archived", label: t("note.archive"), icon: Archive },
+    {
+      path: "/trash",
+      label: t("app.trash"),
+      icon: Trash2,
+      badge: trashCount > 0 ? trashCount : undefined,
+    },
     { path: "/statistics", label: t("app.statistics"), icon: BarChart3 },
     { path: "/settings", label: t("app.settings"), icon: Settings },
   ];
@@ -106,7 +120,19 @@ export default function Sidebar() {
                 )}
               >
                 <item.icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate flex-1">{item.label}</span>
+                {item.badge !== undefined && (
+                  <span
+                    className={cn(
+                      "min-w-[24px] px-2 py-0.5 rounded-full text-center text-xs font-bold tabular-nums shrink-0",
+                      isActive
+                        ? "bg-white/20 text-white"
+                        : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-muted)]",
+                    )}
+                  >
+                    {item.badge}
+                  </span>
+                )}
               </Link>
             );
           })}

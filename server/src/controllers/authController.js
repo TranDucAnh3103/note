@@ -9,6 +9,8 @@ const config = require('../config');
 const { validationResult } = require('express-validator');
 const sendEmail = require('../services/emailService');
 
+const { validateBaseUrl } = require('../ai/provider/NineRouterProvider');
+
 const ACCESS_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
@@ -23,7 +25,9 @@ const serializeAuthUser = (user) => ({
   hasPassword: Boolean(user.password),
   aiConfig: {
     provider: user.aiConfig?.provider || 'default',
+    baseUrl: user.aiConfig?.baseUrl || '',
     model: user.aiConfig?.model || '',
+    fastModel: user.aiConfig?.fastModel || '',
     hasApiKey: Boolean(user.aiConfig?.apiKey),
   },
 });
@@ -436,10 +440,33 @@ exports.updateMe = asyncHandler(async (req, res, next) => {
   }
 
   if (aiConfig) {
+    let normalizedBaseUrl = user.aiConfig?.baseUrl || '';
+    if (aiConfig.baseUrl !== undefined) {
+      try {
+        normalizedBaseUrl = validateBaseUrl(aiConfig.baseUrl);
+      } catch (err) {
+        return next(new ApiError(err.message, 400));
+      }
+    }
+
+    const nextApiKey = aiConfig.clearApiKey
+      ? ''
+      : typeof aiConfig.apiKey === 'string' && aiConfig.apiKey.trim()
+        ? aiConfig.apiKey.trim()
+        : user.aiConfig?.apiKey || '';
+
     user.aiConfig = {
       provider: aiConfig.provider || user.aiConfig?.provider || 'default',
-      apiKey: aiConfig.apiKey !== undefined ? aiConfig.apiKey : user.aiConfig?.apiKey,
-      model: aiConfig.model !== undefined ? aiConfig.model : user.aiConfig?.model
+      baseUrl: normalizedBaseUrl,
+      apiKey: nextApiKey,
+      model:
+        aiConfig.model !== undefined
+          ? String(aiConfig.model).trim().slice(0, 120)
+          : user.aiConfig?.model || '',
+      fastModel:
+        aiConfig.fastModel !== undefined
+          ? String(aiConfig.fastModel).trim().slice(0, 120)
+          : user.aiConfig?.fastModel || '',
     };
     await user.save();
   }

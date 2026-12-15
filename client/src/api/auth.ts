@@ -29,7 +29,14 @@ export const authApi = {
     api.post("/auth/logout", { refreshToken }),
   getMe: () => api.get("/auth/me"),
   updateMe: (data: {
-    aiConfig?: { provider?: string; apiKey?: string; model?: string };
+    aiConfig?: {
+      provider?: string;
+      baseUrl?: string;
+      apiKey?: string;
+      clearApiKey?: boolean;
+      model?: string;
+      fastModel?: string;
+    };
   }) => api.put("/auth/me", data),
   getUsers: () => api.get("/auth/users"),
   updateUser: (

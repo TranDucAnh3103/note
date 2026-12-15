@@ -1,0 +1,342 @@
+/* MemoStack Markdown, KaTeX & Warm Espresso/Parchment Code Styling */
+
+.memo-markdown {
+  color: var(--animal-text-body);
+  font-size: 0.96875rem;
+  line-height: 1.72;
+  word-wrap: break-word;
+}
+
+.memo-markdown > *:first-child {
+  margin-top: 0 !important;
+}
+
+.memo-markdown > *:last-child {
+  margin-bottom: 0 !important;
+}
+
+.memo-markdown h1,
+.memo-markdown h2,
+.memo-markdown h3,
+.memo-markdown h4,
+.memo-markdown h5,
+.memo-markdown h6 {
+  color: var(--animal-text);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  margin-top: 1.5em;
+  margin-bottom: 0.6em;
+  scroll-margin-top: 5rem;
+}
+
+.memo-markdown h1 {
+  font-size: 1.65rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1.5px solid var(--animal-border-subtle);
+}
+
+.memo-markdown h2 {
+  font-size: 1.35rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--animal-border-subtle);
+}
+
+.memo-markdown h3 {
+  font-size: 1.15rem;
+}
+
+.memo-markdown h4 {
+  font-size: 1rem;
+}
+
+.memo-markdown p {
+  margin: 0.75em 0;
+}
+
+.memo-markdown ul,
+.memo-markdown ol {
+  margin: 0.75em 0;
+  padding-left: 1.5rem;
+}
+
+.memo-markdown ul {
+  list-style-type: disc;
+}
+
+.memo-markdown ol {
+  list-style-type: decimal;
+}
+
+.memo-markdown li {
+  margin: 0.3em 0;
+}
+
+.memo-markdown li > ul,
+.memo-markdown li > ol {
+  margin: 0.25em 0;
+}
+
+.memo-markdown ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.memo-markdown li.task-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.memo-markdown li.task-list-item input[type="checkbox"] {
+  margin-top: 0.35rem;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--animal-primary);
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.memo-markdown blockquote {
+  margin: 1em 0;
+  padding: 0.65rem 1rem;
+  border-left: 4px solid var(--animal-primary);
+  background-color: var(--animal-bg-secondary);
+  border-radius: 0 14px 14px 0;
+  color: var(--animal-text-body);
+}
+
+.memo-markdown blockquote > p:first-child {
+  margin-top: 0;
+}
+
+.memo-markdown blockquote > p:last-child {
+  margin-bottom: 0;
+}
+
+.memo-markdown hr {
+  margin: 1.5rem 0;
+  border: 0;
+  border-top: 1.5px dashed var(--animal-border);
+}
+
+.memo-markdown strong {
+  color: var(--animal-text);
+  font-weight: 800;
+}
+
+.memo-markdown del {
+  opacity: 0.7;
+}
+
+.memo-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1.5px solid var(--animal-border-subtle);
+  margin: 0.85rem 0;
+}
+
+.memo-markdown :not(pre) > code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.86em;
+  font-weight: 600;
+  padding: 0.14em 0.42em;
+  border-radius: 8px;
+  background-color: var(--animal-bg-secondary);
+  border: 1px solid var(--animal-border-subtle);
+  color: var(--animal-text);
+  word-break: break-word;
+}
+
+.memo-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.memo-markdown th,
+.memo-markdown td {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--animal-border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.memo-markdown th {
+  background-color: var(--animal-bg-secondary);
+  color: var(--animal-text);
+  font-weight: 700;
+}
+
+.memo-markdown tr:nth-child(even) td {
+  background-color: rgba(240, 232, 216, 0.35);
+}
+
+.dark .memo-markdown tr:nth-child(even) td {
+  background-color: rgba(51, 43, 35, 0.42);
+}
+
+/* KaTeX math responsiveness */
+.memo-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.6rem 0.25rem;
+  margin: 0.9rem 0;
+}
+
+.memo-markdown .katex {
+  font-size: 1.04em;
+}
+
+/* Pastel Note Background Ink Override (WCAG AA contrast regardless of Dark Mode) */
+.memo-markdown-pastel {
+  color: #4a3520;
+}
+
+.memo-markdown-pastel h1,
+.memo-markdown-pastel h2,
+.memo-markdown-pastel h3,
+.memo-markdown-pastel h4,
+.memo-markdown-pastel h5,
+.memo-markdown-pastel h6,
+.memo-markdown-pastel strong {
+  color: #3d2a16;
+}
+
+.memo-markdown-pastel h1,
+.memo-markdown-pastel h2,
+.memo-markdown-pastel th,
+.memo-markdown-pastel td {
+  border-color: rgba(74, 53, 32, 0.18);
+}
+
+.memo-markdown-pastel th {
+  background-color: rgba(255, 255, 255, 0.55);
+  color: #3d2a16;
+}
+
+.memo-markdown-pastel tr:nth-child(even) td {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.memo-markdown-pastel blockquote {
+  background-color: rgba(255, 255, 255, 0.52);
+  color: #4a3520;
+  border-left-color: #11a89b;
+}
+
+.memo-markdown-pastel :not(pre) > code {
+  background-color: rgba(255, 255, 255, 0.65);
+  border-color: rgba(74, 53, 32, 0.18);
+  color: #4a3520;
+}
+
+.memo-markdown-pastel hr {
+  border-top-color: rgba(74, 53, 32, 0.24);
+}
+
+/* Warm Parchment Syntax Highlighting (Light) */
+.memo-code-pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.memo-code-pre .hljs {
+  background: transparent;
+  color: #4a3520;
+}
+
+.memo-code-pre .hljs-comment,
+.memo-code-pre .hljs-quote {
+  color: #8a7b66;
+  font-style: italic;
+}
+
+.memo-code-pre .hljs-keyword,
+.memo-code-pre .hljs-selector-tag,
+.memo-code-pre .hljs-subst {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.memo-code-pre .hljs-string,
+.memo-code-pre .hljs-doctag,
+.memo-code-pre .hljs-template-tag,
+.memo-code-pre .hljs-template-variable {
+  color: #3f7d20;
+}
+
+.memo-code-pre .hljs-number,
+.memo-code-pre .hljs-literal,
+.memo-code-pre .hljs-variable,
+.memo-code-pre .hljs-attr {
+  color: #0e7c73;
+}
+
+.memo-code-pre .hljs-title,
+.memo-code-pre .hljs-section,
+.memo-code-pre .hljs-name,
+.memo-code-pre .hljs-type,
+.memo-code-pre .hljs-built_in {
+  color: #9a3412;
+  font-weight: 700;
+}
+
+.memo-code-pre .hljs-addition {
+  color: #3f7d20;
+  background-color: rgba(111, 186, 44, 0.14);
+}
+
+.memo-code-pre .hljs-deletion {
+  color: #b91c1c;
+  background-color: rgba(224, 90, 90, 0.14);
+}
+
+/* Warm Espresso Syntax Highlighting (Dark) */
+.dark .memo-code-pre .hljs {
+  color: #f4ebd9;
+}
+
+.dark .memo-code-pre .hljs-comment,
+.dark .memo-code-pre .hljs-quote {
+  color: #a0907a;
+}
+
+.dark .memo-code-pre .hljs-keyword,
+.dark .memo-code-pre .hljs-selector-tag,
+.dark .memo-code-pre .hljs-subst {
+  color: #f7ce45;
+}
+
+.dark .memo-code-pre .hljs-string,
+.dark .memo-code-pre .hljs-doctag,
+.dark .memo-code-pre .hljs-template-tag,
+.dark .memo-code-pre .hljs-template-variable {
+  color: #9be066;
+}
+
+.dark .memo-code-pre .hljs-number,
+.dark .memo-code-pre .hljs-literal,
+.dark .memo-code-pre .hljs-variable,
+.dark .memo-code-pre .hljs-attr {
+  color: #4be2d5;
+}
+
+.dark .memo-code-pre .hljs-title,
+.dark .memo-code-pre .hljs-section,
+.dark .memo-code-pre .hljs-name,
+.dark .memo-code-pre .hljs-type,
+.dark .memo-code-pre .hljs-built_in {
+  color: #f4a261;
+}
+
+.dark .memo-code-pre .hljs-addition {
+  color: #9be066;
+  background-color: rgba(130, 204, 65, 0.14);
+}
+
+.dark .memo-code-pre .hljs-deletion {
+  color: #fda4af;
+  background-color: rgba(234, 107, 107, 0.16);
+}

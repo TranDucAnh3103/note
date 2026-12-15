@@ -8,6 +8,7 @@ import LoadingScreen from "@/components/ui/LoadingScreen";
 const HomePage = lazy(() => import("@/pages/HomePage"));
 const NotesPage = lazy(() => import("@/pages/NotesPage"));
 const ArchivedPage = lazy(() => import("@/pages/ArchivedPage"));
+const TrashPage = lazy(() => import("@/pages/TrashPage"));
 const NoteDetailPage = lazy(() => import("@/pages/NoteDetailPage"));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
 const StatisticsPage = lazy(() => import("@/pages/StatisticsPage"));
@@ -16,6 +17,7 @@ const AdminUsersPage = lazy(() => import("@/pages/AdminUsersPage"));
 
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
+const PublicSharePage = lazy(() => import("@/pages/PublicSharePage"));
 import ProtectedRoute from "@/components/layout/ProtectedRoute";
 
 function App() {
@@ -35,6 +37,7 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/s/:shareToken" element={<PublicSharePage />} />
         
         <Route element={<MainLayout><Outlet /></MainLayout>}>
           <Route path="/" element={<HomePage />} />
@@ -44,6 +47,7 @@ function App() {
             <Route path="/notes/:id" element={<NoteDetailPage />} />
             <Route path="/folder/:folderId" element={<NotesPage />} />
             <Route path="/archived" element={<ArchivedPage />} />
+            <Route path="/trash" element={<TrashPage />} />
             <Route path="/tag/:tag" element={<TagPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/statistics" element={<StatisticsPage />} />

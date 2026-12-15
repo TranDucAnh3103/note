@@ -10,8 +10,10 @@ export interface User {
   role: string;
   aiConfig?: {
     provider?: string;
+    baseUrl?: string;
     apiKey?: string;
     model?: string;
+    fastModel?: string;
     hasApiKey?: boolean;
   };
   googleId?: string | null;

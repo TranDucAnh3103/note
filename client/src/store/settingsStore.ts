@@ -1,11 +1,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { NoteViewMode } from "@/types";
 
 interface AppSettings {
   appName: string;
   welcomeMessage: string;
   showWelcome: boolean;
-  viewMode: "grid" | "compact";
+  viewMode: NoteViewMode;
   highlightColor: string;
   autoSave: boolean;
   autoSaveDelay: number;

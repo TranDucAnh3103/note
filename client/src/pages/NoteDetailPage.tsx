@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -11,17 +11,42 @@ import {
   Tag,
   Clock,
   Calendar,
-  Sparkles,
+  Bot,
   Download,
   MoreHorizontal,
   Copy,
+  Code2,
+  Eye,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Share2,
+  MessageSquare,
+  MapPin,
+  ChevronDown,
+  Plus,
+  ListTree,
+  History,
+  BookmarkPlus,
+  FileCode2,
+  Printer,
+  Link2,
+  Focus,
+  X,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   useNote,
+  useUpdateNote,
   useTogglePin,
   useToggleArchive,
   useDeleteNote,
+  useNoteShare,
+  useCreateOwnerComment,
+  useUpdateCommentStatus,
+  useDeleteOwnerComment,
+  useNoteBacklinks,
+  useCreateTemplate,
   useI18n,
   NOTES_QUERY_KEY,
 } from "@/hooks";
@@ -45,28 +70,95 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/AlertDialog";
 import {
+  NoteRenderer,
+  AnchoredNoteViewer,
+  CommentPanel,
+  ShareNoteModal,
+  NoteToc,
+  RevisionHistoryModal,
+} from "@/components/notes";
+import {
   formatSmartDate,
   linkifyText,
   exportAsTxt,
   exportAsMd,
+  exportAsHtml,
+  exportAsPdf,
+  getLanguageLabel,
+  extractMarkdownToc,
+  toggleChecklistItem,
 } from "@/utils";
 import { aiApi } from "@/api/ai";
+import { noteApi } from "@/api/notes";
+import type { AiAssistAction, CommentAnchor } from "@/types";
 import { cn } from "@/lib/utils";
 
 export default function NoteDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { data: note, isLoading, error } = useNote(id || "");
-  const { openEditModal } = useNoteModalStore();
+  const { data: shareData } = useNoteShare(id || "");
+  const { data: backlinks = [] } = useNoteBacklinks(id || "");
+  const updateNote = useUpdateNote();
+  const createTemplate = useCreateTemplate();
+  const { openEditModal, openCreateModal } = useNoteModalStore();
   const { settings } = useSettingsStore();
   const togglePin = useTogglePin();
   const toggleArchive = useToggleArchive();
   const deleteNote = useDeleteNote();
+  const createOwnerComment = useCreateOwnerComment(id || "");
+  const updateCommentStatus = useUpdateCommentStatus(id || "");
+  const deleteOwnerComment = useDeleteOwnerComment(id || "");
   const { t } = useI18n();
 
+  const articleRef = useRef<HTMLElement | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showRevisionsModal, setShowRevisionsModal] = useState(false);
+  const [showCommentsPanel, setShowCommentsPanel] = useState(false);
+  const [showToc, setShowToc] = useState(true);
+  const [isZenMode, setIsZenMode] = useState(false);
+  const [isPinMode, setIsPinMode] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<CommentAnchor | null>(
+    null,
+  );
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [isAssisting, setIsAssisting] = useState(false);
+  const [assistResult, setAssistResult] = useState<{
+    title: string;
+    content: string;
+  } | null>(null);
+  const [viewSource, setViewSource] = useState(false);
+  const [wideMode, setWideMode] = useState(false);
+
+  // Sync deep-link ?comment=<id> to open comment panel and highlight comment
+  useEffect(() => {
+    const commentParam = searchParams.get("comment");
+    if (commentParam) {
+      setShowCommentsPanel(true);
+      setActiveCommentId(commentParam);
+    }
+  }, [searchParams]);
+
+  // Allow Esc key to exit Focus/Zen reading mode
+  useEffect(() => {
+    if (!isZenMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsZenMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isZenMode]);
+
+  const tocItems = useMemo(() => {
+    if (!note || (note.format || "markdown") !== "markdown") return [];
+    return extractMarkdownToc(note.content || "");
+  }, [note]);
 
   if (isLoading) {
     return <LoadingScreen text={t("common.loading")} />;
@@ -125,10 +217,172 @@ export default function NoteDetailPage() {
     setShowDeleteDialog(false);
   };
 
+  const handleAssist = async (action: AiAssistAction, label: string) => {
+    if (!note.content || isAssisting) return;
+    setIsAssisting(true);
+    try {
+      const res = await aiApi.assist({
+        content: note.content,
+        action,
+        language: note.language,
+      });
+      setAssistResult({ title: label, content: res.result });
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể chạy trợ lý AI",
+      );
+    } finally {
+      setIsAssisting(false);
+    }
+  };
+
+  const handleAppendAssistToNote = async () => {
+    if (!assistResult) return;
+    const nextContent = `${note.content || ""}\n\n---\n### ${assistResult.title}\n\n${assistResult.content}`.trim();
+    await updateNote.mutateAsync({
+      id: note._id,
+      data: { content: nextContent },
+    });
+    setAssistResult(null);
+  };
+
+  const handleToggleCheckbox = (index: number, nextChecked: boolean) => {
+    const updatedContent = toggleChecklistItem(
+      note.content || "",
+      index,
+      nextChecked,
+    );
+    if (updatedContent === (note.content || "")) return;
+    updateNote.mutate({
+      id: note._id,
+      data: { content: updatedContent },
+    });
+  };
+
+  const handleWikiLinkClick = async (targetTitle: string) => {
+    const clean = targetTitle.trim();
+    if (!clean) return;
+    try {
+      const res = await noteApi.getAll({ search: clean, limit: 15 });
+      const exactMatch = res.notes.find(
+        (n) => n.title.trim().toLowerCase() === clean.toLowerCase(),
+      );
+      if (exactMatch) {
+        navigate(`/notes/${exactMatch._id}`);
+        return;
+      }
+      const firstMatch = res.notes[0];
+      if (
+        firstMatch &&
+        firstMatch.title.toLowerCase().includes(clean.toLowerCase())
+      ) {
+        navigate(`/notes/${firstMatch._id}`);
+        return;
+      }
+    } catch {
+      // Fallback to creating new note
+    }
+    const defaultFolder =
+      typeof note.folderId === "object" && note.folderId
+        ? note.folderId._id
+        : (note.folderId as string | null);
+    openCreateModal(defaultFolder || null, {
+      title: clean,
+      content: `# ${clean}\n\nLiên kết từ [[${note.title}]]\n`,
+      format: "markdown",
+    });
+  };
+
+  const handleSaveAsTemplate = async () => {
+    await createTemplate.mutateAsync({
+      name: note.title || "Mẫu mới",
+      description: `Tạo từ ghi chú "${note.title}"`,
+      format: note.format || "markdown",
+      language: note.language || null,
+      content: note.content || "",
+      tags: note.tags || [],
+    });
+  };
+
   const hasCustomColor = Boolean(note.color);
+  const noteFormat = note.format || "markdown";
+  const comments = shareData?.comments || [];
+  const openCommentsCount = comments.filter(
+    (c) => !c.parentId && c.status !== "resolved",
+  ).length;
+  const isCommentsVisible = showCommentsPanel || comments.length > 0;
+  const isTocSidebarVisible =
+    !isCommentsVisible &&
+    !viewSource &&
+    tocItems.length > 0 &&
+    showToc;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-animal-fade-in">
+    <div
+      className={cn(
+        "mx-auto space-y-6 animate-animal-fade-in motion-reduce:animate-none transition-[max-width] duration-200 motion-reduce:transition-none",
+        isCommentsVisible
+          ? "max-w-7xl"
+          : wideMode || isTocSidebarVisible
+            ? "max-w-6xl"
+            : "max-w-4xl",
+      )}
+    >
+      <ShareNoteModal
+        noteId={note._id}
+        noteTitle={note.title}
+        open={showShareModal}
+        onOpenChange={setShowShareModal}
+      />
+      <RevisionHistoryModal
+        noteId={note._id}
+        currentTitle={note.title}
+        currentContent={note.content || ""}
+        open={showRevisionsModal}
+        onOpenChange={setShowRevisionsModal}
+      />
+      {isZenMode && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chế độ đọc tập trung"
+          className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--animal-bg-base)]/98 p-4 sm:p-8"
+        >
+          <div className="max-w-3xl mx-auto space-y-6 pb-16">
+            <div className="flex items-center justify-between gap-3 sticky top-0 z-10 py-2 bg-[var(--animal-bg-base)]/90 backdrop-blur-sm border-b border-[var(--animal-border-subtle)]">
+              <h2 className="text-lg sm:text-xl font-extrabold text-[var(--animal-text)] truncate">
+                {note.title}
+              </h2>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsZenMode(false)}
+                className="gap-1.5 shrink-0"
+              >
+                <X className="h-4 w-4" />
+                <span>Thoát Zen (Esc)</span>
+              </Button>
+            </div>
+            <article
+              className={cn(
+                "rounded-[24px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-6 sm:p-10 note-content",
+                hasCustomColor && "border-[#4a3520]/15",
+              )}
+              style={note.color ? { backgroundColor: note.color } : undefined}
+            >
+              <NoteRenderer
+                content={note.content || ""}
+                format={noteFormat}
+                language={note.language}
+                hasCustomColor={hasCustomColor}
+                onToggleCheckbox={handleToggleCheckbox}
+                onWikiLinkClick={handleWikiLinkClick}
+              />
+            </article>
+          </div>
+        </div>
+      )}
       {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
@@ -192,19 +446,96 @@ export default function NoteDetailPage() {
 
           {/* Primary Actions + Overflow Menu */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant={shareData?.share?.isActive ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowShareModal(true)}
+              className="gap-1.5"
+            >
+              <Share2 className="h-4 w-4 text-[var(--animal-primary)]" />
+              <span>
+                {shareData?.share?.isActive ? "Đang chia sẻ" : "Chia sẻ"}
+              </span>
+            </Button>
+
+            <Button
+              variant={isCommentsVisible ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setShowCommentsPanel((v) => !v)}
+              className="gap-1.5"
+            >
+              <MessageSquare className="h-4 w-4" />
+              <span className="tabular-nums">
+                Góp ý ({comments.filter((c) => !c.parentId).length})
+              </span>
+              {openCommentsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[var(--animal-primary)] text-white text-[10px] font-black tabular-nums">
+                  {openCommentsCount}
+                </span>
+              )}
+            </Button>
+
             {settings.aiEnabled && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleSummarize}
-                disabled={isSummarizing || note.isAiProcessed}
-                className="gap-1.5"
-              >
-                <Sparkles className="h-4 w-4 text-[var(--animal-primary)]" />
-                {isSummarizing
-                  ? t("note.ai_summarizing")
-                  : t("note.ai_summarize")}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSummarizing || isAssisting}
+                    className="gap-1.5"
+                  >
+                    <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
+                    <span>
+                      {isSummarizing || isAssisting
+                        ? "AI đang xử lý..."
+                        : "Trợ lý AI"}
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem
+                    onClick={handleSummarize}
+                    disabled={isSummarizing || note.isAiProcessed}
+                  >
+                    <Bot className="h-4 w-4 mr-2" />
+                    {note.isAiProcessed ? "Đã tóm tắt AI" : t("note.ai_summarize")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleAssist("explain-code", "Giải thích mã nguồn")
+                    }
+                  >
+                    <Code2 className="h-4 w-4 mr-2" />
+                    Giải thích Code / Nội dung
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleAssist("optimize-code", "Gợi ý tối ưu Code")
+                    }
+                  >
+                    <Code2 className="h-4 w-4 mr-2" />
+                    Tối ưu &amp; Review Code
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleAssist("to-mermaid", "Sơ đồ Mermaid từ nội dung")
+                    }
+                  >
+                    <Bot className="h-4 w-4 mr-2" />
+                    Chuyển thành sơ đồ Mermaid
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleAssist("extract-checklist", "Checklist công việc")
+                    }
+                  >
+                    <FileText className="h-4 w-4 mr-2" />
+                    Trích xuất Checklist
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
 
             <Button
@@ -238,6 +569,15 @@ export default function NoteDetailPage() {
                   {note.isArchived ? t("note.unarchive") : t("note.archive")}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setShowRevisionsModal(true)}>
+                  <History className="h-4 w-4 mr-2" />
+                  Lịch sử phiên bản
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleSaveAsTemplate}>
+                  <BookmarkPlus className="h-4 w-4 mr-2" />
+                  Lưu thành mẫu
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={handleCopyContent}>
                   <Copy className="h-4 w-4 mr-2" />
                   Sao chép nội dung
@@ -249,6 +589,22 @@ export default function NoteDetailPage() {
                 <DropdownMenuItem onClick={() => exportAsMd(note)}>
                   <Download className="h-4 w-4 mr-2" />
                   Tải Markdown
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    exportAsHtml(note, articleRef.current?.innerHTML)
+                  }
+                >
+                  <FileCode2 className="h-4 w-4 mr-2" />
+                  Xuất HTML
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    exportAsPdf(note, articleRef.current?.innerHTML)
+                  }
+                >
+                  <Printer className="h-4 w-4 mr-2" />
+                  In / Xuất PDF
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -300,7 +656,7 @@ export default function NoteDetailPage() {
       {note.summary && (
         <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/40 bg-[var(--animal-primary-bg)] p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-2 font-bold text-sm text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
-            <Sparkles className="h-4 w-4" />
+            <Bot className="h-4 w-4" />
             {t("note.ai_summary")}
           </div>
           <p className="text-sm text-[var(--animal-text-body)] whitespace-pre-wrap leading-relaxed">
@@ -309,38 +665,321 @@ export default function NoteDetailPage() {
         </div>
       )}
 
-      {/* Content */}
-      <article
+      {/* AI Assist Result Card */}
+      {assistResult && (
+        <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-extrabold text-sm text-[var(--animal-text)]">
+              <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
+              <span>{assistResult.title}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(assistResult.content);
+                  toast.success("Đã sao chép kết quả AI");
+                }}
+              >
+                Sao chép
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleAppendAssistToNote}
+                disabled={updateNote.isPending}
+                className="gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Chèn vào ghi chú</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setAssistResult(null)}
+              >
+                Đóng
+              </Button>
+            </div>
+          </div>
+          <NoteRenderer content={assistResult.content} format="markdown" />
+        </div>
+      )}
+
+      {/* Reader mode & display bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/55 px-3.5 py-2">
+        <div className="flex items-center gap-2 text-xs font-bold text-[var(--animal-text-body)]">
+          {noteFormat === "code" ? (
+            <>
+              <Code2 className="h-4 w-4 text-[var(--animal-primary)]" />
+              <span>Code • {getLanguageLabel(note.language)}</span>
+            </>
+          ) : noteFormat === "plain" ? (
+            <>
+              <FileText className="h-4 w-4 text-[var(--animal-text-muted)]" />
+              <span>Văn bản thuần</span>
+            </>
+          ) : (
+            <>
+              <FileText className="h-4 w-4 text-[var(--animal-primary)]" />
+              <span>Markdown &amp; Sơ đồ</span>
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isCommentsVisible && !viewSource && Boolean(note.content) && (
+            <button
+              type="button"
+              onClick={() => setIsPinMode((v) => !v)}
+              aria-pressed={isPinMode}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                isPinMode
+                  ? "bg-[var(--animal-primary)] text-white border-transparent"
+                  : "border-[var(--animal-border-subtle)] bg-card text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)]",
+              )}
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              <span>{isPinMode ? "Đang ghim..." : "Ghim vị trí"}</span>
+            </button>
+          )}
+
+          {noteFormat !== "plain" && (
+            <div className="inline-flex rounded-full border border-[var(--animal-border-subtle)] bg-card p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewSource(false)}
+                aria-pressed={!viewSource}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                  !viewSource
+                    ? "bg-[var(--animal-primary)] text-white"
+                    : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
+                )}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Định dạng</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewSource(true)}
+                aria-pressed={viewSource}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                  viewSource
+                    ? "bg-[var(--animal-primary)] text-white"
+                    : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
+                )}
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>Mã nguồn</span>
+              </button>
+            </div>
+          )}
+
+          {!isCommentsVisible && tocItems.length > 0 && !viewSource && (
+            <button
+              type="button"
+              onClick={() => setShowToc((v) => !v)}
+              aria-pressed={showToc}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                showToc
+                  ? "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] border-[var(--animal-primary)]/40"
+                  : "border-[var(--animal-border-subtle)] bg-card text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)]",
+              )}
+            >
+              <ListTree className="h-3.5 w-3.5" />
+              <span>Mục lục</span>
+            </button>
+          )}
+
+          {Boolean(note.content) && (
+            <button
+              type="button"
+              onClick={() => setIsZenMode(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
+            >
+              <Focus className="h-3.5 w-3.5" />
+              <span>Đọc tập trung</span>
+            </button>
+          )}
+
+          {!isCommentsVisible && (
+            <button
+              type="button"
+              onClick={() => setWideMode((v) => !v)}
+              aria-pressed={wideMode}
+              title={wideMode ? "Thu gọn khung đọc" : "Mở rộng khung đọc"}
+              className="hidden md:inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
+            >
+              {wideMode ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>Vừa mắt</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Mở rộng</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Content + Optional TOC / Comments Grid */}
+      <div
         className={cn(
-          "rounded-[24px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-5 sm:p-8 min-h-[300px] note-content",
-          hasCustomColor && "border-[#4a3520]/15",
+          isCommentsVisible &&
+            "grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start",
+          isTocSidebarVisible &&
+            "grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-6 items-start",
         )}
-        style={note.color ? { backgroundColor: note.color } : undefined}
       >
-        {note.content ? (
-          <pre
-            className={cn(
-              "whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed bg-transparent p-0 overflow-visible break-words",
-              hasCustomColor
-                ? "text-[#4a3520]"
-                : "text-[var(--animal-text-body)]",
-            )}
-          >
-            {linkifyText(note.content)}
-          </pre>
-        ) : (
-          <p
-            className={cn(
-              "italic text-sm",
-              hasCustomColor
-                ? "text-[#735b42]"
-                : "text-[var(--animal-text-muted)]",
-            )}
-          >
-            {t("note.no_content")}
-          </p>
+        {isTocSidebarVisible && (
+          <div className="lg:sticky lg:top-20 order-first">
+            <NoteToc items={tocItems} />
+          </div>
         )}
-      </article>
+
+        <article
+          ref={articleRef}
+          className={cn(
+            "rounded-[24px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-5 sm:p-8 min-h-[300px] note-content",
+            hasCustomColor && "border-[#4a3520]/15",
+          )}
+          style={note.color ? { backgroundColor: note.color } : undefined}
+        >
+          {note.content ? (
+            viewSource ? (
+              <pre
+                className={cn(
+                  "whitespace-pre-wrap font-mono text-xs sm:text-sm leading-relaxed bg-transparent p-0 overflow-visible break-words",
+                  hasCustomColor
+                    ? "text-[#4a3520]"
+                    : "text-[var(--animal-text-body)]",
+                )}
+              >
+                {linkifyText(note.content)}
+              </pre>
+            ) : isCommentsVisible ? (
+              <AnchoredNoteViewer
+                content={note.content}
+                format={noteFormat}
+                language={note.language}
+                hasCustomColor={hasCustomColor}
+                comments={comments}
+                canComment
+                isPinMode={isPinMode}
+                activeCommentId={activeCommentId}
+                pendingAnchor={pendingAnchor}
+                onSelectAnchor={(anchor) => {
+                  setPendingAnchor(anchor);
+                  setIsPinMode(false);
+                }}
+                onSelectComment={(cid) => setActiveCommentId(cid)}
+                onToggleCheckbox={handleToggleCheckbox}
+                onWikiLinkClick={handleWikiLinkClick}
+              />
+            ) : (
+              <NoteRenderer
+                content={note.content}
+                format={noteFormat}
+                language={note.language}
+                hasCustomColor={hasCustomColor}
+                onToggleCheckbox={handleToggleCheckbox}
+                onWikiLinkClick={handleWikiLinkClick}
+              />
+            )
+          ) : (
+            <p
+              className={cn(
+                "italic text-sm",
+                hasCustomColor
+                  ? "text-[#735b42]"
+                  : "text-[var(--animal-text-muted)]",
+              )}
+            >
+              {t("note.no_content")}
+            </p>
+          )}
+        </article>
+
+        {isCommentsVisible && (
+          <div className="lg:sticky lg:top-20">
+            <CommentPanel
+              mode="owner"
+              comments={comments}
+              ratingSummary={shareData?.ratingSummary}
+              reactions={shareData?.share?.reactions}
+              allowReactions={shareData?.share?.allowReactions}
+              allowRating={false}
+              canComment
+              activeCommentId={activeCommentId}
+              pendingAnchor={pendingAnchor}
+              onClearPendingAnchor={() => setPendingAnchor(null)}
+              onSelectComment={(cid) => setActiveCommentId(cid)}
+              onSubmitComment={async (p) => {
+                await createOwnerComment.mutateAsync({
+                  content: p.content,
+                  parentId: p.parentId,
+                  anchor: p.anchor,
+                });
+                toast.success("Đã đăng phản hồi");
+              }}
+              onUpdateStatus={(cid, status) =>
+                updateCommentStatus.mutate({ commentId: cid, status })
+              }
+              onDeleteComment={(cid) => deleteOwnerComment.mutate(cid)}
+              onAiSummarizeComments={
+                settings.aiEnabled
+                  ? () => aiApi.summarizeComments(note._id)
+                  : undefined
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Backlinks pointing to this note via [[Wiki-link]] */}
+      {backlinks.length > 0 && (
+        <section
+          aria-label="Liên kết trỏ tới ghi chú này"
+          className="rounded-[20px] border-[1.5px] border-[var(--animal-border-subtle)] bg-card p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex items-center gap-2 font-extrabold text-sm text-[var(--animal-text)]">
+            <Link2 className="h-4 w-4 text-[var(--animal-primary)]" />
+            <span className="tabular-nums">
+              Liên kết trỏ tới đây ({backlinks.length})
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {backlinks.map((bl) => (
+              <Link
+                key={bl._id}
+                to={`/notes/${bl._id}`}
+                className="flex items-center justify-between gap-2 rounded-[14px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/45 px-3 py-2 text-xs font-bold text-[var(--animal-text)] hover:border-[var(--animal-border-hover)] transition-colors"
+              >
+                <span className="truncate">{bl.title}</span>
+                {bl.folderId && typeof bl.folderId === "object" && (
+                  <span
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-card shrink-0"
+                    style={{ color: bl.folderId.color }}
+                  >
+                    {bl.folderId.name}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

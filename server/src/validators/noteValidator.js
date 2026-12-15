@@ -11,6 +11,16 @@ exports.createNoteValidation = [
     .optional()
     .isLength({ max: 100000 })
     .withMessage('Note content cannot exceed 100000 characters'),
+  body('format')
+    .optional()
+    .isIn(['markdown', 'code', 'plain'])
+    .withMessage('Format must be markdown, code, or plain'),
+  body('language')
+    .optional({ nullable: true })
+    .isString()
+    .trim()
+    .isLength({ max: 40 })
+    .withMessage('Language identifier cannot exceed 40 characters'),
   body('folderId')
     .optional({ nullable: true })
     .custom((value) => {
@@ -43,6 +53,16 @@ exports.updateNoteValidation = [
     .optional()
     .isLength({ max: 100000 })
     .withMessage('Note content cannot exceed 100000 characters'),
+  body('format')
+    .optional()
+    .isIn(['markdown', 'code', 'plain'])
+    .withMessage('Format must be markdown, code, or plain'),
+  body('language')
+    .optional({ nullable: true })
+    .isString()
+    .trim()
+    .isLength({ max: 40 })
+    .withMessage('Language identifier cannot exceed 40 characters'),
   body('folderId')
     .optional({ nullable: true })
     .custom((value) => {
@@ -73,4 +93,8 @@ exports.notesQueryValidation = [
     .optional()
     .isMongoId()
     .withMessage('Invalid folder ID'),
+  query('isDeleted')
+    .optional()
+    .isBoolean()
+    .withMessage('isDeleted must be a boolean'),
 ];

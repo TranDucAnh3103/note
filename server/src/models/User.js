@@ -48,11 +48,13 @@ const userSchema = new mongoose.Schema(
     aiConfig: {
       provider: {
         type: String,
-        enum: ['default', 'xkiro', '9router', 'openrouter'],
+        enum: ['default', '9router-local', '9router-cloud', '9router', 'xkiro', 'openrouter'],
         default: 'default',
       },
+      baseUrl: { type: String, default: '', trim: true, maxlength: 300 },
       apiKey: { type: String, default: '' },
-      model: { type: String, default: '' }
+      model: { type: String, default: '', trim: true, maxlength: 120 },
+      fastModel: { type: String, default: '', trim: true, maxlength: 120 },
     }
   },
   {

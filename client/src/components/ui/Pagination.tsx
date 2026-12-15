@@ -48,7 +48,7 @@ export function Pagination({
         className,
       )}
     >
-      <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)]">
+      <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] tabular-nums">
         {totalLabel || `Trang ${page} / ${totalPages} • ${total} mục`}
       </p>
 
@@ -78,7 +78,7 @@ export function Pagination({
               onClick={() => onPageChange(item)}
               aria-current={item === page ? "page" : undefined}
               className={cn(
-                "inline-flex h-9 min-w-[36px] px-2 items-center justify-center rounded-full text-sm font-bold transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                "inline-flex h-9 min-w-[36px] px-2 items-center justify-center rounded-full text-sm font-bold tabular-nums transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                 item === page
                   ? "bg-[var(--animal-primary)] text-white shadow-[var(--animal-shadow-sm)]"
                   : "text-[var(--animal-text-body)] hover:bg-[var(--animal-primary-bg)] hover:text-[var(--animal-primary-active)] dark:hover:text-[var(--animal-primary)]",

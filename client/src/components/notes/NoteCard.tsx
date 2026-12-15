@@ -10,14 +10,23 @@ import {
   Copy,
   Download,
   FileText,
+  Code2,
+  GitBranch,
+  Sigma,
+  CheckSquare,
+  Square,
+  FolderOpen,
 } from "lucide-react";
-import { Note } from "@/types";
+import { Note, NoteViewMode } from "@/types";
 import {
   formatSmartDate,
   truncate,
   exportAsTxt,
   exportAsMd,
   highlightTextNodes,
+  stripMarkdownForPreview,
+  detectNoteSignals,
+  getLanguageLabel,
 } from "@/utils";
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "@/components/ui";
@@ -36,8 +45,11 @@ import toast from "react-hot-toast";
 interface NoteCardProps {
   note: Note;
   onMoveToFolder?: (noteId: string) => void;
-  viewMode?: "grid" | "compact";
+  viewMode?: NoteViewMode;
   searchQuery?: string;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (noteId: string) => void;
 }
 
 const NoteCard = memo(function NoteCard({
@@ -45,6 +57,9 @@ const NoteCard = memo(function NoteCard({
   onMoveToFolder,
   viewMode = "grid",
   searchQuery,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: NoteCardProps) {
   const location = useLocation();
   const { openEditModal } = useNoteModalStore();
@@ -123,6 +138,13 @@ const NoteCard = memo(function NoteCard({
   const hasCustomColor = Boolean(note.color);
   const cardStyle = note.color ? { backgroundColor: note.color } : undefined;
   const isActive = location.pathname === `/notes/${note._id}`;
+  const cleanPreviewText =
+    stripMarkdownForPreview(note.content || "") || "Không có nội dung";
+  const signals = detectNoteSignals(
+    note.content || "",
+    note.format,
+    note.language,
+  );
 
   const renderActionsMenu = (compact = false) => (
     <DropdownMenu>
@@ -209,11 +231,30 @@ const NoteCard = memo(function NoteCard({
         <div
           className={cn(
             "group flex items-center gap-3 rounded-[18px] border-[1.5px] border-[var(--animal-border)]/70 bg-card px-4 py-3 animal-card-hover",
-            isActive && "ring-2 ring-[var(--animal-primary)]",
+            (isActive || selected) && "ring-2 ring-[var(--animal-primary)]",
             hasCustomColor && "border-[#4a3520]/15",
           )}
           style={cardStyle}
         >
+          {selectable && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleSelect?.(note._id);
+              }}
+              aria-label={`Chọn ghi chú ${note.title}`}
+              aria-pressed={selected}
+              className="rounded-lg p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-primary)] shrink-0"
+            >
+              {selected ? (
+                <CheckSquare className="h-4 w-4 text-[var(--animal-primary)]" />
+              ) : (
+                <Square className="h-4 w-4" />
+              )}
+            </button>
+          )}
           {note.isPinned && (
             <Pin
               className={cn(
@@ -271,13 +312,122 @@ const NoteCard = memo(function NoteCard({
     );
   }
 
+  // Comfortable List view
+  if (viewMode === "comfortable") {
+    const comfortablePreview =
+      truncate(cleanPreviewText, 240) || "Không có nội dung";
+    return (
+      <Link to={`/notes/${note._id}`} className="block note-card-perf">
+        <article
+          className={cn(
+            "group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card px-4 py-3.5 animal-card-hover",
+            (isActive || selected) && "ring-2 ring-[var(--animal-primary)]",
+            hasCustomColor && "border-[#4a3520]/15",
+          )}
+          style={cardStyle}
+        >
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            {selectable && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleSelect?.(note._id);
+                }}
+                aria-label={`Chọn ghi chú ${note.title}`}
+                aria-pressed={selected}
+                className="mt-0.5 rounded-lg p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-primary)] shrink-0"
+              >
+                {selected ? (
+                  <CheckSquare className="h-4 w-4 text-[var(--animal-primary)]" />
+                ) : (
+                  <Square className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                {note.isPinned && (
+                  <Pin
+                    className={cn(
+                      "h-3.5 w-3.5 fill-current shrink-0",
+                      hasCustomColor
+                        ? "text-[#794f27]"
+                        : "text-[var(--animal-primary)]",
+                    )}
+                  />
+                )}
+                <h3
+                  className={cn(
+                    "font-bold text-base truncate",
+                    hasCustomColor
+                      ? "text-[#4a3520]"
+                      : "text-[var(--animal-text)]",
+                  )}
+                >
+                  {highlightTextNodes(
+                    note.title,
+                    searchQuery,
+                    settings.highlightColor,
+                  )}
+                </h3>
+              </div>
+              <p
+                className={cn(
+                  "text-xs sm:text-sm line-clamp-2 leading-relaxed",
+                  hasCustomColor
+                    ? "text-[#614a32]"
+                    : "text-[var(--animal-text-body)]",
+                )}
+              >
+                {highlightTextNodes(
+                  comfortablePreview,
+                  searchQuery,
+                  settings.highlightColor,
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {note.folderId && typeof note.folderId === "object" && (
+              <span
+                className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/55 dark:bg-black/15"
+                style={{ color: hasCustomColor ? "#4a3520" : note.folderId.color }}
+              >
+                {note.folderId.name}
+              </span>
+            )}
+            {note.tags.slice(0, 2).map((tag) => (
+              <Badge key={tag} variant="secondary" className="text-xs">
+                {tag}
+              </Badge>
+            ))}
+            <span
+              className={cn(
+                "text-xs font-medium tabular-nums",
+                hasCustomColor
+                  ? "text-[#735b42]"
+                  : "text-[var(--animal-text-muted)]",
+              )}
+            >
+              {formatSmartDate(note.updatedAt)}
+            </span>
+            {renderActionsMenu(false)}
+          </div>
+        </article>
+      </Link>
+    );
+  }
+
   // Grid view (default) — Animal Island Card: NO box-shadow, rounded 20px, GPU-contained
   return (
     <Link to={`/notes/${note._id}`} className="block h-full note-card-perf">
       <article
         className={cn(
           "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-4 animal-card-hover",
-          isActive && "ring-2 ring-[var(--animal-primary)]",
+          (isActive || selected) && "ring-2 ring-[var(--animal-primary)]",
           hasCustomColor && "border-[#4a3520]/15",
         )}
         style={cardStyle}
@@ -295,6 +445,25 @@ const NoteCard = memo(function NoteCard({
         <div>
           {/* Header */}
           <div className="flex items-start justify-between gap-2 mb-2">
+            {selectable && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleSelect?.(note._id);
+                }}
+                aria-label={`Chọn ghi chú ${note.title}`}
+                aria-pressed={selected}
+                className="mt-0.5 rounded-lg p-1 text-[var(--animal-text-muted)] hover:text-[var(--animal-primary)] shrink-0"
+              >
+                {selected ? (
+                  <CheckSquare className="h-4 w-4 text-[var(--animal-primary)]" />
+                ) : (
+                  <Square className="h-4 w-4" />
+                )}
+              </button>
+            )}
             <h3
               className={cn(
                 "font-bold text-base line-clamp-2 flex-1 leading-snug",
@@ -323,11 +492,89 @@ const NoteCard = memo(function NoteCard({
             )}
           >
             {highlightTextNodes(
-              truncate(note.content || "Không có nội dung", 150),
+              truncate(cleanPreviewText, 150),
               searchQuery,
               settings.highlightColor,
             )}
           </p>
+
+          {(note.format === "code" ||
+            signals.hasMermaid ||
+            signals.hasMath ||
+            signals.checklistTotal > 0 ||
+            signals.hasCodeBlock) && (
+            <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+              {note.format === "code" ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                    hasCustomColor
+                      ? "bg-white/70 text-[#4a3520]"
+                      : "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]",
+                  )}
+                >
+                  <Code2 className="h-3 w-3" />
+                  {getLanguageLabel(note.language)}
+                </span>
+              ) : (
+                signals.hasCodeBlock && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                      hasCustomColor
+                        ? "bg-white/65 text-[#4a3520]"
+                        : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",
+                    )}
+                  >
+                    <Code2 className="h-3 w-3" />
+                    Code
+                  </span>
+                )
+              )}
+
+              {signals.hasMermaid && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                    hasCustomColor
+                      ? "bg-white/65 text-[#4a3520]"
+                      : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",
+                  )}
+                >
+                  <GitBranch className="h-3 w-3" />
+                  Sơ đồ
+                </span>
+              )}
+
+              {signals.hasMath && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                    hasCustomColor
+                      ? "bg-white/65 text-[#4a3520]"
+                      : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",
+                  )}
+                >
+                  <Sigma className="h-3 w-3" />
+                  Công thức
+                </span>
+              )}
+
+              {signals.checklistTotal > 0 && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums",
+                    hasCustomColor
+                      ? "bg-white/65 text-[#4a3520]"
+                      : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-body)]",
+                  )}
+                >
+                  <CheckSquare className="h-3 w-3" />
+                  {signals.checklistDone}/{signals.checklistTotal}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -383,14 +630,16 @@ const NoteCard = memo(function NoteCard({
               )}
             >
               <span
-                className="inline-flex items-center text-xs font-semibold"
+                className="inline-flex items-center gap-1 text-xs font-semibold"
                 style={{
                   color: hasCustomColor ? "#4a3520" : note.folderId.color,
                 }}
               >
-                <span
-                  className="w-2 h-2 rounded-full mr-1.5 shrink-0"
-                  style={{ backgroundColor: note.folderId.color }}
+                <FolderOpen
+                  className="h-3 w-3 shrink-0"
+                  style={{
+                    color: hasCustomColor ? "#4a3520" : note.folderId.color,
+                  }}
                 />
                 <span className="truncate">{note.folderId.name}</span>
               </span>

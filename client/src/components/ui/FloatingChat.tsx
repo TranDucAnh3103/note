@@ -1,15 +1,24 @@
 import { useState, useRef, useEffect } from "react";
-import { MessageCircle, X, Send, Bot, User, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { MessageCircle, X, Send, Bot, User, Trash2, CheckCircle2 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { aiApi } from "@/api/ai";
 import { cn } from "@/lib/utils";
 import { ensureAuthenticated } from "@/store";
+import {
+  FOLDERS_QUERY_KEY,
+  NOTES_QUERY_KEY,
+  NOTE_STATS_QUERY_KEY,
+  TAGS_QUERY_KEY,
+} from "@/hooks";
+import type { AiChatActionChip } from "@/types";
 import ReactMarkdown from "react-markdown";
 
 interface Message {
   id: string;
   role: "user" | "ai";
   content: string;
+  actionsExecuted?: AiChatActionChip[];
 }
 
 const WELCOME_MESSAGE: Message = {
@@ -22,6 +31,7 @@ const WELCOME_MESSAGE: Message = {
 const MAX_CHAT_MESSAGES = 50;
 
 export default function FloatingChat() {
+  const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState("");
@@ -59,13 +69,28 @@ export default function FloatingChat() {
     setIsLoading(true);
 
     try {
-      const res: any = await aiApi.chat(trimmed);
+      const history = messages
+        .filter((m) => m.id !== "welcome")
+        .slice(-6)
+        .map((m) => ({
+          role: (m.role === "ai" ? "assistant" : "user") as "user" | "assistant",
+          content: m.content,
+        }));
+      const res = await aiApi.chat(trimmed, history);
       if (res?.success && res?.data?.response) {
+        const actions = res.data.actionsExecuted || [];
+        if (actions.length > 0) {
+          queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY });
+          queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY });
+          queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
+          queryClient.invalidateQueries({ queryKey: NOTE_STATS_QUERY_KEY });
+        }
         appendMessages([
           {
             id: `${Date.now()}-a`,
             role: "ai",
             content: res.data.response,
+            actionsExecuted: actions,
           },
         ]);
       } else {
@@ -185,7 +210,22 @@ export default function FloatingChat() {
                   )}
                 >
                   {msg.role === "ai" ? (
-                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                    <div className="space-y-2">
+                      <ReactMarkdown>{msg.content}</ReactMarkdown>
+                      {msg.actionsExecuted && msg.actionsExecuted.length > 0 && (
+                        <div className="pt-1.5 border-t border-[var(--animal-border-subtle)] flex flex-wrap gap-1.5">
+                          {msg.actionsExecuted.map((act, idx) => (
+                            <span
+                              key={`${act.tool}-${idx}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-[var(--animal-primary-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
+                            >
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              {act.summary}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <p className="whitespace-pre-wrap">{msg.content}</p>
                   )}
