@@ -1,4 +1,5 @@
 const Folder = require('../models/Folder');
+const Note = require('../models/Note');
 const mongoose = require('mongoose');
 
 class FolderService {
@@ -22,7 +23,9 @@ class FolderService {
                 $expr: {
                   $and: [
                     { $eq: ['$folderId', '$$folderId'] },
-                    { $eq: ['$userId', new mongoose.Types.ObjectId(userId)] }
+                    { $eq: ['$userId', new mongoose.Types.ObjectId(userId)] },
+                    { $eq: ['$deletedAt', null] },
+                    { $ne: ['$isArchived', true] }
                   ]
                 }
               }
@@ -74,6 +77,9 @@ class FolderService {
 
   async delete(id, userId) {
     const folder = await Folder.findOneAndDelete({ _id: id, userId });
+    if (folder) {
+      await Note.updateMany({ folderId: id, userId }, { $set: { folderId: null } });
+    }
     return folder;
   }
 

@@ -1,11 +1,12 @@
 {
     "name": "notesys-server",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "Advanced Note Management API Server",
     "main": "src/index.js",
     "scripts": {
         "start": "node src/index.js",
         "build": "echo Build complete",
+        "test": "node --test tests/chunkService.test.js tests/sanitizeAndTrash.test.js tests/aiAndShare.test.js tests/phase1To6Comprehensive.test.js",
         "dev": "nodemon src/index.js",
         "seed": "node src/seed.js",
         "demoseed": "node src/demoseed.js",

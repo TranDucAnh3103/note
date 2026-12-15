@@ -7,3 +7,4 @@ export { useSettingsStore } from "./settingsStore";
 export { useImportModalStore } from "./importModalStore";
 export { useDeleteNoteDialogStore } from "./deleteNoteStore";
 export { useAuthPromptStore, ensureAuthenticated } from "./authPromptStore";
+export { useCommandPaletteStore } from "./commandPaletteStore";

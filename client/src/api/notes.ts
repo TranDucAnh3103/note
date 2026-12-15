@@ -6,6 +6,10 @@ import type {
   NotesQueryParams,
   ApiResponse,
   PaginatedResponse,
+  NoteStats,
+  TrashNoteSnapshot,
+  NoteBacklinkItem,
+  NoteRevisionItem,
 } from "@/types";
 
 export const noteApi = {
@@ -118,10 +122,13 @@ export const noteApi = {
   },
 
   // Empty trash
-  emptyTrash: async (): Promise<{ deletedCount: number }> => {
+  emptyTrash: async (): Promise<{
+    deletedCount: number;
+    deletedNotes: TrashNoteSnapshot[];
+  }> => {
     const response = await api.delete<
       never,
-      ApiResponse<{ deletedCount: number }>
+      ApiResponse<{ deletedCount: number; deletedNotes: TrashNoteSnapshot[] }>
     >("/notes/trash/empty");
     return response.data;
   },
@@ -132,5 +139,126 @@ export const noteApi = {
       `/notes/${id}/restore`,
     );
     return response.data;
+  },
+
+  // Bulk restore notes from trash
+  bulkRestore: async (
+    noteIds: string[],
+  ): Promise<{ restoredCount: number; notes: Note[] }> => {
+    const response = await api.post<
+      never,
+      ApiResponse<{ restoredCount: number; notes: Note[] }>
+    >("/notes/trash/restore-bulk", { noteIds });
+    return response.data;
+  },
+
+  // Permanently delete single note from trash
+  permanentDelete: async (
+    id: string,
+  ): Promise<{ deletedCount: number; deletedNotes: TrashNoteSnapshot[] }> => {
+    const response = await api.delete<
+      never,
+      ApiResponse<{ deletedCount: number; deletedNotes: TrashNoteSnapshot[] }>
+    >(`/notes/${id}/permanent`);
+    return response.data;
+  },
+
+  // Permanently delete multiple notes from trash
+  permanentDeleteBulk: async (
+    noteIds: string[],
+  ): Promise<{ deletedCount: number; deletedNotes: TrashNoteSnapshot[] }> => {
+    const response = await api.post<
+      never,
+      ApiResponse<{ deletedCount: number; deletedNotes: TrashNoteSnapshot[] }>
+    >("/notes/trash/permanent-delete", { noteIds });
+    return response.data;
+  },
+
+  // Undo permanent delete (re-inserts snapshots into trash)
+  undoPermanentDelete: async (
+    notes: TrashNoteSnapshot[],
+  ): Promise<{ restoredCount: number; notes: Note[] }> => {
+    const response = await api.post<
+      never,
+      ApiResponse<{ restoredCount: number; notes: Note[] }>
+    >("/notes/trash/undo-delete", { notes });
+    return response.data;
+  },
+
+  // Get exact note/folder/tag statistics
+  getStats: async (): Promise<NoteStats> => {
+    const response = await api.get<never, ApiResponse<NoteStats>>(
+      "/notes/stats",
+    );
+    return response.data;
+  },
+
+  // Bulk archive / unarchive
+  bulkArchive: async (
+    noteIds: string[],
+    isArchived: boolean,
+  ): Promise<{ modifiedCount: number }> => {
+    const response = await api.post<never, ApiResponse<{ modifiedCount: number }>>(
+      "/notes/bulk-archive",
+      { noteIds, isArchived },
+    );
+    return response.data;
+  },
+
+  // Bulk add / remove tags
+  bulkTag: async (
+    noteIds: string[],
+    addTags: string[],
+    removeTags: string[] = [],
+  ): Promise<{ modifiedCount: number }> => {
+    const response = await api.post<never, ApiResponse<{ modifiedCount: number }>>(
+      "/notes/bulk-tag",
+      { noteIds, addTags, removeTags },
+    );
+    return response.data;
+  },
+
+  // Backlinks pointing to this note via [[Wiki-link]]
+  getBacklinks: async (id: string): Promise<NoteBacklinkItem[]> => {
+    const response = await api.get<never, ApiResponse<NoteBacklinkItem[]>>(
+      `/notes/${id}/backlinks`,
+    );
+    return response.data;
+  },
+
+  // Revision history
+  getRevisions: async (id: string): Promise<NoteRevisionItem[]> => {
+    const response = await api.get<never, ApiResponse<NoteRevisionItem[]>>(
+      `/notes/${id}/revisions`,
+    );
+    return response.data;
+  },
+
+  // Restore revision
+  restoreRevision: async (id: string, revisionId: string): Promise<Note> => {
+    const response = await api.post<never, ApiResponse<Note>>(
+      `/notes/${id}/revisions/${revisionId}/restore`,
+    );
+    return response.data;
+  },
+
+  // Download full notes backup as ZIP
+  downloadBackupZip: async (): Promise<void> => {
+    const blobData = await api.get<never, Blob>("/notes/export-archive", {
+      responseType: "blob",
+      timeout: 60000,
+    });
+    const blob =
+      blobData instanceof Blob
+        ? blobData
+        : new Blob([blobData], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `memostack-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   },
 };

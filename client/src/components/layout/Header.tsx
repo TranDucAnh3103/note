@@ -16,8 +16,12 @@ import {
   User as UserIcon,
   Settings,
   ShieldCheck,
+  Command,
+  LayoutTemplate,
 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { TemplateModal } from "@/components/notes";
+import NotificationBell from "./NotificationBell";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -42,13 +46,14 @@ import {
   useNoteModalStore,
   useSearchStore,
   useImportModalStore,
+  useCommandPaletteStore,
 } from "@/store";
 import { useAuthStore } from "@/store/authStore";
 import { SORT_OPTIONS, DEBOUNCE_DELAY } from "@/constants";
 import { useIsMobile, useI18n } from "@/hooks";
 import { cn } from "@/lib/utils";
 
-const SEARCHABLE_PREFIXES = ["/notes", "/folder/", "/archived", "/tag/"];
+const SEARCHABLE_PREFIXES = ["/notes", "/folder/", "/archived", "/trash", "/tag/"];
 
 export default function Header() {
   const navigate = useNavigate();
@@ -58,6 +63,8 @@ export default function Header() {
   const { toggleSidebar, toggleMobileSidebar } = useSidebarStore();
   const { openCreateModal } = useNoteModalStore();
   const { openModal: openImportModal } = useImportModalStore();
+  const { openPalette } = useCommandPaletteStore();
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
   const { user, isAuthenticated, logout } = useAuthStore();
   const {
     searchQuery,
@@ -223,6 +230,23 @@ export default function Header() {
               </DropdownMenu>
             )}
 
+            {/* Command Palette & Notifications (Authenticated) */}
+            {isAuthenticated && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
+                  onClick={openPalette}
+                  className="hidden sm:inline-flex gap-1.5 px-2.5"
+                >
+                  <Command className="h-3.5 w-3.5" />
+                  <span className="text-xs font-bold">Ctrl+K</span>
+                </Button>
+                <NotificationBell />
+              </>
+            )}
+
             {/* Theme toggle */}
             <Button
               variant="ghost"
@@ -238,6 +262,19 @@ export default function Header() {
                 <Moon className="h-5 w-5" />
               )}
             </Button>
+
+            {/* Templates button */}
+            {isAuthenticated && (
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Tạo ghi chú từ mẫu"
+                title="Mẫu ghi chú"
+                onClick={() => setShowTemplateModal(true)}
+              >
+                <LayoutTemplate className="h-4 w-4" />
+              </Button>
+            )}
 
             {/* Import button */}
             <Button
@@ -317,7 +354,7 @@ export default function Header() {
 
         {/* Mobile search bar */}
         {isMobile && isAuthenticated && isSearchOpen && (
-          <div className="border-t border-[var(--animal-border-subtle)] bg-card px-3 py-3 animate-animal-fade-up">
+          <div className="border-t border-[var(--animal-border-subtle)] bg-card px-3 py-3 animate-animal-fade-up motion-reduce:animate-none">
             <div className="relative">
               <Search
                 aria-hidden="true"
@@ -346,6 +383,13 @@ export default function Header() {
           </div>
         )}
       </header>
+      {isAuthenticated && (
+        <TemplateModal
+          open={showTemplateModal}
+          onOpenChange={setShowTemplateModal}
+          defaultFolderId={currentFolderId}
+        />
+      )}
     </>
   );
 }

@@ -169,7 +169,7 @@ export default function HomePage() {
                 <stat.icon className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-2xl font-black text-[var(--animal-text)] leading-none">
+                <p className="text-2xl font-black text-[var(--animal-text)] leading-none tabular-nums">
                   {stat.value}
                 </p>
                 <p className="text-sm font-semibold text-[var(--animal-text-muted)] mt-1 truncate">
@@ -243,7 +243,7 @@ export default function HomePage() {
                   <h3 className="font-bold text-sm text-[var(--animal-text)] truncate">
                     {folder.name}
                   </h3>
-                  <p className="text-xs font-medium text-[var(--animal-text-muted)] mt-0.5">
+                  <p className="text-xs font-medium text-[var(--animal-text-muted)] mt-0.5 tabular-nums">
                     {folder.notesCount || 0} {t("notes.count")}
                   </p>
                 </Card>

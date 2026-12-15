@@ -13,6 +13,17 @@ const noteSchema = new mongoose.Schema(
       default: '',
       maxlength: [100000, 'Note content cannot exceed 100000 characters'],
     },
+    format: {
+      type: String,
+      enum: ['markdown', 'code', 'plain'],
+      default: 'markdown',
+    },
+    language: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: [40, 'Language identifier cannot exceed 40 characters'],
+    },
     folderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Folder',
@@ -57,6 +68,10 @@ const noteSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    wikiLinks: {
+      type: [String],
+      default: [],
+    },
     deletedAt: {
       type: Date,
       default: null,
@@ -81,6 +96,15 @@ noteSchema.index({ userId: 1 });
 // MongoDB 4.4 compound indexes for fast chunk rebuilds & filtered scans
 noteSchema.index({ userId: 1, deletedAt: 1, isArchived: 1, folderId: 1, isPinned: -1, updatedAt: -1 });
 noteSchema.index({ userId: 1, deletedAt: 1, isArchived: 1, tags: 1, updatedAt: -1 });
+noteSchema.index({ userId: 1, deletedAt: 1, wikiLinks: 1 });
+// Automatically purge trashed notes after 30 days
+noteSchema.index(
+  { deletedAt: 1 },
+  {
+    expireAfterSeconds: 30 * 24 * 60 * 60,
+    partialFilterExpression: { deletedAt: { $type: 'date' } },
+  }
+);
 
 // Virtual for preview (first 150 chars of content)
 noteSchema.virtual('preview').get(function () {

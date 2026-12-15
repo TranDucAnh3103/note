@@ -25,11 +25,16 @@ export interface UpdateFolderInput {
 }
 
 // Note types
+export type NoteFormat = "markdown" | "code" | "plain";
+export type NoteViewMode = "grid" | "compact" | "comfortable" | "table";
+
 export interface Note {
   _id: string;
   id: string;
   title: string;
   content: string;
+  format?: NoteFormat;
+  language?: string | null;
   preview: string;
   folderId: Folder | null;
   tags: string[];
@@ -37,15 +42,55 @@ export interface Note {
   isArchived: boolean;
   color: string | null;
   order: number;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   isAiProcessed?: boolean;
   summary?: string;
 }
 
+export interface TrashNoteSnapshot {
+  _id: string;
+  title: string;
+  content: string;
+  format?: NoteFormat;
+  language?: string | null;
+  folderId?: string | { _id: string; name?: string; color?: string } | null;
+  tags?: string[];
+  isPinned?: boolean;
+  isArchived?: boolean;
+  color?: string | null;
+  order?: number;
+  summary?: string;
+  isAiProcessed?: boolean;
+  deletedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NoteStats {
+  activeCount: number;
+  archivedCount: number;
+  trashedCount: number;
+  pinnedCount: number;
+  totalCount: number;
+  totalFolders: number;
+  totalTags: number;
+  trashRetentionDays: number;
+  byMonth: Array<{ year: number; month: number; count: number }>;
+  byFolder: Array<{ id: string; name: string; color: string; count: number }>;
+  byFormat: {
+    markdown: number;
+    code: number;
+    plain: number;
+  };
+}
+
 export interface CreateNoteInput {
   title: string;
   content?: string;
+  format?: NoteFormat;
+  language?: string | null;
   folderId?: string | null;
   tags?: string[];
   color?: string;
@@ -54,6 +99,8 @@ export interface CreateNoteInput {
 export interface UpdateNoteInput {
   title?: string;
   content?: string;
+  format?: NoteFormat;
+  language?: string | null;
   folderId?: string | null;
   tags?: string[];
   color?: string;
@@ -84,6 +131,7 @@ export interface NotesQueryParams {
   tag?: string;
   isPinned?: boolean;
   isArchived?: boolean;
+  isDeleted?: boolean;
   page?: number;
   limit?: number;
   sort?: string;
@@ -101,3 +149,232 @@ export type SortOption = {
   value: string;
   order: "asc" | "desc";
 };
+
+// Phase 3: Deep 9Router AI types
+export interface AiProposedFolder {
+  name: string;
+  color: string;
+  icon: string;
+}
+
+export interface AiMetadataSuggestion {
+  suggestedTitle: string;
+  format: NoteFormat;
+  language: string | null;
+  existingTags: string[];
+  newTags: string[];
+  recommendedFolderId: string | null;
+  suggestedNewFolder: AiProposedFolder | null;
+  reason: string;
+}
+
+export interface AiSmartCapturePreview {
+  title: string;
+  content: string;
+  format: NoteFormat;
+  language: string | null;
+  tags: string[];
+  folderId: string | null;
+  newFolder: AiProposedFolder | null;
+  summary: string;
+}
+
+export interface AiOrganizeNewFolder {
+  tempKey: string;
+  name: string;
+  color: string;
+  icon: string;
+  reason: string;
+}
+
+export interface AiOrganizeMove {
+  noteId: string;
+  noteTitle: string;
+  targetFolderId: string | null;
+  targetFolderTempKey: string | null;
+  targetFolderName: string;
+  reason: string;
+}
+
+export interface AiOrganizeTagUpdate {
+  noteId: string;
+  noteTitle: string;
+  addTags: string[];
+  removeTags: string[];
+}
+
+export interface AiOrganizePlan {
+  summary: string;
+  newFolders: AiOrganizeNewFolder[];
+  moves: AiOrganizeMove[];
+  tagUpdates: AiOrganizeTagUpdate[];
+  similarGroups: Array<{ topic: string; noteIds: string[]; titles: string[] }>;
+  scannedCount: number;
+}
+
+export interface AiOrganizeUndoData {
+  createdFolderIds: string[];
+  previousNotes: Array<{
+    noteId: string;
+    folderId: string | null;
+    tags: string[];
+  }>;
+}
+
+export interface AiCommentSummary {
+  summary: string;
+  highlights: string[];
+  actionItems: string[];
+  suggestedEdits: string;
+}
+
+export type AiAssistAction =
+  | "explain-code"
+  | "optimize-code"
+  | "to-mermaid"
+  | "extract-checklist";
+
+export interface AiChatActionChip {
+  tool: string;
+  summary: string;
+}
+
+// Phase 4: Public Sharing & Anchored Comments types
+export type SharePermission = "view" | "comment";
+export type CommentAnchorType = "note" | "text-quote" | "pin";
+export type ShareReactionKey = "like" | "idea" | "love" | "fire";
+
+export interface CommentAnchor {
+  type: CommentAnchorType;
+  blockIndex?: number | null;
+  exact?: string | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  lineNumber?: number | null;
+  xPercent?: number | null;
+  yPercent?: number | null;
+}
+
+export interface ShareReactions {
+  like: number;
+  idea: number;
+  love: number;
+  fire: number;
+}
+
+export interface NoteShareInfo {
+  _id: string;
+  noteId: string;
+  shareToken: string;
+  isActive: boolean;
+  permission: SharePermission;
+  hasPasscode: boolean;
+  expiresAt: string | null;
+  allowReactions: boolean;
+  allowRating: boolean;
+  showAuthorName: boolean;
+  viewCount: number;
+  reactions: ShareReactions;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoteCommentItem {
+  _id: string;
+  shareId: string;
+  noteId: string;
+  parentId: string | null;
+  authorType: "guest" | "owner" | "user";
+  authorName: string;
+  content: string;
+  rating: number | null;
+  anchor: CommentAnchor;
+  pinNumber: number | null;
+  status: "open" | "resolved";
+  isMine?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RatingSummary {
+  average: number;
+  count: number;
+  distribution: Record<number, number>;
+}
+
+export interface PublicSharePayload {
+  locked: boolean;
+  note?: {
+    _id: string;
+    title: string;
+    content: string;
+    format: NoteFormat;
+    language: string | null;
+    tags: string[];
+    color: string | null;
+    folderName: string | null;
+    folderColor: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  share: {
+    shareToken: string;
+    title?: string;
+    permission: SharePermission;
+    hasPasscode: boolean;
+    expiresAt: string | null;
+    allowReactions?: boolean;
+    allowRating?: boolean;
+    authorName: string | null;
+    viewCount?: number;
+    reactions?: ShareReactions;
+  };
+  comments?: NoteCommentItem[];
+  ratingSummary?: RatingSummary;
+}
+
+// Phase 5 & 6: Templates, Revisions, Backlinks, Notifications
+export interface NoteTemplateItem {
+  _id: string;
+  isBuiltIn?: boolean;
+  name: string;
+  description?: string;
+  format: NoteFormat;
+  language?: string | null;
+  content: string;
+  tags: string[];
+  icon?: string;
+  updatedAt?: string;
+}
+
+export interface NoteRevisionItem {
+  _id: string;
+  noteId: string;
+  title: string;
+  content: string;
+  format: NoteFormat;
+  language?: string | null;
+  tags: string[];
+  savedAt: string;
+}
+
+export interface NoteBacklinkItem {
+  _id: string;
+  title: string;
+  format?: NoteFormat;
+  folderId?: { _id: string; name: string; color: string } | null;
+  updatedAt: string;
+}
+
+export interface NotificationItem {
+  _id: string;
+  type: "comment" | "reply" | "rating" | "reaction";
+  noteId: string;
+  noteTitle: string;
+  commentId?: string | null;
+  pinNumber?: number | null;
+  actorName: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}

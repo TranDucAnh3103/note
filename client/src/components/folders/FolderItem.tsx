@@ -162,7 +162,7 @@ const FolderItem = memo(function FolderItem({ folder }: FolderItemProps) {
 
         <span
           className={cn(
-            "text-xs px-2 py-0.5 rounded-full font-bold shrink-0",
+            "text-xs min-w-[26px] text-center px-2 py-0.5 rounded-full font-bold tabular-nums shrink-0",
             isActive
               ? "bg-white/20 text-white"
               : "bg-[var(--animal-bg-secondary)] text-[var(--animal-text-muted)]",

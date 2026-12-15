@@ -5,13 +5,20 @@ import {
   FolderOpen,
   Tag as TagIcon,
   LucideIcon,
-  LayoutGrid,
-  List,
+  Bot,
+  FolderKanban,
+  CheckSquare,
 } from "lucide-react";
 import { useNotes, useFolder, useI18n } from "@/hooks";
 import { useSearchStore } from "@/store";
 import { useSettingsStore } from "@/store/settingsStore";
-import { NoteGrid } from "@/components/notes";
+import {
+  NoteGrid,
+  SmartCaptureModal,
+  AiOrganizeModal,
+  ViewModeSwitcher,
+  BulkActionBar,
+} from "@/components/notes";
 import { Button, Pagination } from "@/components/ui";
 
 const PAGE_SIZE = 24;
@@ -23,10 +30,15 @@ export default function NotesPage() {
   const { settings, updateSettings } = useSettingsStore();
   const { t } = useI18n();
   const [page, setPage] = useState(1);
+  const [showSmartCapture, setShowSmartCapture] = useState(false);
+  const [showOrganize, setShowOrganize] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Reset pagination when filters change
   useEffect(() => {
     setPage(1);
+    setSelectedIds([]);
   }, [folderId, tag, searchQuery, selectedSort.value, selectedSort.order]);
 
   const { data: notesData, isLoading } = useNotes({
@@ -78,25 +90,46 @@ export default function NotesPage() {
           </div>
         </div>
 
-        <div className="flex gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {settings.aiEnabled && !folderId && !tag && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowSmartCapture(true)}
+                className="gap-1.5"
+              >
+                <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
+                <span className="hidden sm:inline">Dán nhanh AI</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowOrganize(true)}
+                className="gap-1.5"
+              >
+                <FolderKanban className="h-4 w-4 text-[var(--animal-primary)]" />
+                <span className="hidden sm:inline">AI Sắp xếp</span>
+              </Button>
+            </>
+          )}
           <Button
-            variant={settings.viewMode === "grid" ? "default" : "outline"}
-            size="icon"
-            aria-label="Chế độ xem lưới"
-            aria-pressed={settings.viewMode === "grid"}
-            onClick={() => updateSettings({ viewMode: "grid" })}
+            variant={selectionMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              setSelectionMode((prev) => !prev);
+              setSelectedIds([]);
+            }}
+            className="gap-1.5"
+            aria-pressed={selectionMode}
           >
-            <LayoutGrid className="h-4 w-4" />
+            <CheckSquare className="h-4 w-4" />
+            <span className="hidden sm:inline">Chọn nhiều</span>
           </Button>
-          <Button
-            variant={settings.viewMode === "compact" ? "default" : "outline"}
-            size="icon"
-            aria-label="Chế độ xem danh sách"
-            aria-pressed={settings.viewMode === "compact"}
-            onClick={() => updateSettings({ viewMode: "compact" })}
-          >
-            <List className="h-4 w-4" />
-          </Button>
+          <ViewModeSwitcher
+            value={settings.viewMode}
+            onChange={(mode) => updateSettings({ viewMode: mode })}
+          />
         </div>
       </div>
 
@@ -106,6 +139,13 @@ export default function NotesPage() {
         isLoading={isLoading}
         viewMode={settings.viewMode}
         searchQuery={searchQuery}
+        selectable={selectionMode}
+        selectedIds={selectedIds}
+        onToggleSelect={(id) =>
+          setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+          )
+        }
         emptyMessage={
           searchQuery
             ? `Không tìm thấy ghi chú phù hợp với "${searchQuery}"`
@@ -122,6 +162,25 @@ export default function NotesPage() {
         page={page}
         pageSize={PAGE_SIZE}
         onPageChange={(nextPage) => setPage(nextPage)}
+      />
+
+      <BulkActionBar
+        selectedIds={selectedIds}
+        allVisibleIds={notes.map((n) => n.id)}
+        onSelectAll={() => setSelectedIds(notes.map((n) => n.id))}
+        onClearSelection={() => {
+          setSelectedIds([]);
+          setSelectionMode(false);
+        }}
+      />
+
+      <SmartCaptureModal
+        open={showSmartCapture}
+        onOpenChange={setShowSmartCapture}
+      />
+      <AiOrganizeModal
+        open={showOrganize}
+        onOpenChange={setShowOrganize}
       />
     </div>
   );

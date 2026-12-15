@@ -12,6 +12,7 @@ import { Button, Select, Label } from "@/components/ui";
 import { useImportModalStore } from "@/store";
 import { useFolders, useCreateNote } from "@/hooks";
 import { parseImportedFile } from "@/utils/importNote";
+import { SUPPORTED_IMPORT_EXTENSIONS } from "@/utils/markdown";
 import { cn } from "@/lib/utils";
 
 const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2MB
@@ -43,7 +44,9 @@ export default function ImportNoteModal() {
 
     for (const file of Array.from(incoming)) {
       const lower = file.name.toLowerCase();
-      const isSupported = lower.endsWith(".md") || lower.endsWith(".txt");
+      const isSupported =
+        lower === "dockerfile" ||
+        SUPPORTED_IMPORT_EXTENSIONS.some((ext) => lower.endsWith(ext));
       if (!isSupported || file.size > MAX_FILE_SIZE_BYTES) {
         rejectedCount++;
         continue;
@@ -53,7 +56,7 @@ export default function ImportNoteModal() {
 
     if (rejectedCount > 0) {
       toast.error(
-        "Chỉ hỗ trợ file .txt / .md dung lượng tối đa 2MB mỗi file.",
+        "Chỉ hỗ trợ file .txt, .md hoặc file mã nguồn dung lượng tối đa 2MB mỗi file.",
       );
     }
 
@@ -96,11 +99,14 @@ export default function ImportNoteModal() {
 
     try {
       for (const file of files) {
-        const { title, content, tags } = await parseImportedFile(file);
+        const { title, content, tags, format, language } =
+          await parseImportedFile(file);
         await createNote.mutateAsync({
           title,
           content,
           tags,
+          format,
+          language,
           folderId: selectedFolderId || null,
         });
         successCount++;
@@ -172,14 +178,15 @@ export default function ImportNoteModal() {
               Nhấn hoặc kéo thả file vào đây
             </p>
             <p className="text-xs text-[var(--animal-text-muted)] mt-1">
-              Hỗ trợ .txt và .md (tối đa 2MB/file, 20 file/lần)
+              Hỗ trợ .md, .txt và file code (.ts, .js, .py, .sql, .json...) • tối
+              đa 2MB/file
             </p>
             <input
               type="file"
               ref={fileInputRef}
               className="hidden"
               multiple
-              accept=".txt,.md"
+              accept={SUPPORTED_IMPORT_EXTENSIONS.join(",")}
               onChange={handleFileChange}
             />
           </div>

@@ -17,8 +17,26 @@ module.exports = {
     max: 200, // 200 requests/phút - đủ cho CRUD bình thường
   },
   ai: {
-    grokApiKey: process.env.GROK_API_KEY,
-    grokBaseUrl: process.env.GROK_BASE_URL || 'https://api.xkiro.com/v1',
+    nineRouterBaseUrl:
+      process.env.NINEROUTER_BASE_URL ||
+      process.env.GROK_BASE_URL ||
+      'http://host.docker.internal:20128/v1',
+    nineRouterApiKey:
+      process.env.NINEROUTER_API_KEY ||
+      process.env.GROK_API_KEY ||
+      '',
+    nineRouterModel:
+      process.env.NINEROUTER_MODEL ||
+      'minimax/minimax-m2.7',
+    nineRouterFastModel:
+      process.env.NINEROUTER_FAST_MODEL ||
+      process.env.NINEROUTER_MODEL ||
+      'minimax/minimax-m2.7',
+    grokApiKey: process.env.GROK_API_KEY || process.env.NINEROUTER_API_KEY || '',
+    grokBaseUrl:
+      process.env.GROK_BASE_URL ||
+      process.env.NINEROUTER_BASE_URL ||
+      'http://host.docker.internal:20128/v1',
   },
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID || '1843465297-bbnnggqpe1s5r82gtvi2h0kli7fves7c.apps.googleusercontent.com'

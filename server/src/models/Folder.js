@@ -33,11 +33,12 @@ const folderSchema = new mongoose.Schema(
   }
 );
 
-// Virtual for notes count
+// Virtual for notes count (active, non-archived, non-trashed notes only)
 folderSchema.virtual('notesCount', {
   ref: 'Note',
   localField: '_id',
   foreignField: 'folderId',
+  match: { deletedAt: null, isArchived: false },
   count: true,
 });
 

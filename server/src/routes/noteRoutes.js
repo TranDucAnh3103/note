@@ -21,11 +21,20 @@ router.post('/chunks/sort', noteController.sortNoteChunk);
 // POST /api/notes/chunks/merge - Merge similar/grouped notes inside a chunk or explicit noteIds
 router.post('/chunks/merge', noteController.mergeNoteChunk);
 
+// GET /api/notes/stats - Exact note/folder/tag counts (must be before /:id)
+router.get('/stats', noteController.getStats);
+
+// GET /api/notes/export-archive - Export full notes backup as ZIP (must be before /:id)
+router.get('/export-archive', noteController.exportArchiveZip);
+
 // GET /api/notes/tags - Get all tags (must be before /:id)
 router.get('/tags', noteController.getAllTags);
 
-// DELETE /api/notes/trash/empty - Empty trash
+// Trash bulk operations (must be before /:id)
 router.delete('/trash/empty', noteController.emptyTrash);
+router.post('/trash/permanent-delete', noteController.permanentDeleteNotes);
+router.post('/trash/undo-delete', noteController.undoPermanentDelete);
+router.post('/trash/restore-bulk', noteController.bulkRestoreNotes);
 
 // DELETE /api/notes/tags/:tag - Delete a tag from all notes
 router.delete('/tags/:tag', noteController.deleteTag);
@@ -62,10 +71,28 @@ router.patch(
 // PATCH /api/notes/:id/restore - Restore a soft-deleted note
 router.patch('/:id/restore', noteIdValidation, validate, noteController.restoreNote);
 
+// DELETE /api/notes/:id/permanent - Permanently delete a note from trash
+router.delete('/:id/permanent', noteIdValidation, validate, noteController.permanentDeleteSingle);
+
 // PATCH /api/notes/move - Move notes to folder
 router.patch('/move', noteController.moveToFolder);
 
 // POST /api/notes/bulk-delete - Bulk delete notes
 router.post('/bulk-delete', noteController.bulkDelete);
+
+// POST /api/notes/bulk-archive - Bulk archive/unarchive notes
+router.post('/bulk-archive', noteController.bulkArchive);
+
+// POST /api/notes/bulk-tag - Bulk add/remove tags
+router.post('/bulk-tag', noteController.bulkTag);
+
+// GET /api/notes/:id/backlinks - Notes linking via [[Wiki-link]]
+router.get('/:id/backlinks', noteIdValidation, validate, noteController.getBacklinks);
+
+// GET /api/notes/:id/revisions - Revision history snapshots
+router.get('/:id/revisions', noteIdValidation, validate, noteController.getRevisions);
+
+// POST /api/notes/:id/revisions/:revisionId/restore - Restore note revision
+router.post('/:id/revisions/:revisionId/restore', noteIdValidation, validate, noteController.restoreRevision);
 
 module.exports = router;
