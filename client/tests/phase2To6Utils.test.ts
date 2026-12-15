@@ -11,6 +11,12 @@ import {
   transformWikiLinksToMarkdown,
 } from "../src/utils/markdown";
 import { computeLineDiff } from "../src/utils/diff";
+import {
+  clampDonutCenter,
+  getSliceIndexFromPoint,
+  getSliceItemPosition,
+  describeDonutSectorPath,
+} from "../src/utils/donutGeometry";
 
 test("Đợt 2: inferFormatAndLanguageFromFilename detects code, markdown, and plain files", () => {
   assert.deepEqual(inferFormatAndLanguageFromFilename("Dockerfile"), {
@@ -133,4 +139,33 @@ test("Đợt 6: computeLineDiff returns accurate line additions, removals, and m
       { type: "add", text: "line 4" },
     ],
   );
+});
+
+test("Mobile Radial UI: donutGeometry clamps centers, maps slices, and builds SVG arc paths", () => {
+  // Clamp near top-left & bottom-right corners on 375x667 mobile screen
+  const topLeft = clampDonutCenter(20, 30, 96, 375, 667, 12);
+  assert.deepEqual(topLeft, { x: 108, y: 108 });
+
+  const bottomRight = clampDonutCenter(365, 650, 96, 375, 667, 12);
+  assert.deepEqual(bottomRight, { x: 267, y: 559 });
+
+  // Inside deadzone or outside limit -> null
+  assert.equal(getSliceIndexFromPoint(10, 5, 4, 26, 148), null);
+  assert.equal(getSliceIndexFromPoint(0, -180, 4, 26, 148), null);
+
+  // 4 slices clockwise from 12 o'clock (-90deg)
+  assert.equal(getSliceIndexFromPoint(0, -60, 4), 0); // Top
+  assert.equal(getSliceIndexFromPoint(60, 0, 4), 1);  // Right
+  assert.equal(getSliceIndexFromPoint(0, 60, 4), 2);  // Bottom
+  assert.equal(getSliceIndexFromPoint(-60, 0, 4), 3); // Left
+
+  // Position at 12 o'clock for index 0
+  const topItem = getSliceItemPosition(0, 4, 66);
+  assert.equal(topItem.x, 0);
+  assert.equal(topItem.y, -66);
+
+  // Valid SVG sector path
+  const d = describeDonutSectorPath(96, 96, 36, 93, -135, -45);
+  assert.ok(d.startsWith("M "));
+  assert.ok(d.endsWith("Z"));
 });

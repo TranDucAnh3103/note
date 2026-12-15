@@ -44,15 +44,15 @@ export function Pagination({
     <nav
       aria-label="Phân trang"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 pt-4",
+        "flex flex-nowrap items-center justify-between gap-2 pt-4",
         className,
       )}
     >
-      <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] tabular-nums">
+      <p className="min-w-0 truncate text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] tabular-nums">
         {totalLabel || `Trang ${page} / ${totalPages} • ${total} mục`}
       </p>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-nowrap items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={() => onPageChange(Math.max(1, page - 1))}

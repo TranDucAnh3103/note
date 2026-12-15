@@ -8,7 +8,6 @@ import {
   Moon,
   Sun,
   Plus,
-  SlidersHorizontal,
   X,
   LogIn,
   LogOut,
@@ -18,8 +17,9 @@ import {
   ShieldCheck,
   Command,
   LayoutTemplate,
+  SlidersHorizontal,
 } from "lucide-react";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, DonutMenu, type DonutMenuItem } from "@/components/ui";
 import { TemplateModal } from "@/components/notes";
 import NotificationBell from "./NotificationBell";
 import {
@@ -27,7 +27,6 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/DropdownMenu";
 import {
@@ -49,9 +48,8 @@ import {
   useCommandPaletteStore,
 } from "@/store";
 import { useAuthStore } from "@/store/authStore";
-import { SORT_OPTIONS, DEBOUNCE_DELAY } from "@/constants";
+import { DEBOUNCE_DELAY } from "@/constants";
 import { useIsMobile, useI18n } from "@/hooks";
-import { cn } from "@/lib/utils";
 
 const SEARCHABLE_PREFIXES = ["/notes", "/folder/", "/archived", "/trash", "/tag/"];
 
@@ -66,19 +64,68 @@ export default function Header() {
   const { openPalette } = useCommandPaletteStore();
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const { user, isAuthenticated, logout } = useAuthStore();
-  const {
-    searchQuery,
-    selectedSort,
-    setSearchQuery,
-    setSelectedSort,
-    clearSearch,
-  } = useSearchStore();
+  const { searchQuery, setSearchQuery, clearSearch } = useSearchStore();
   const isMobile = useIsMobile();
   const { t } = useI18n();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [localQuery, setLocalQuery] = useState(searchQuery);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
+
+  const mobileUtilityItems: DonutMenuItem[] = [
+    {
+      id: "cmd-palette",
+      label: "Bảng lệnh (Ctrl+K)",
+      shortLabel: "Lệnh nhanh",
+      icon: Command,
+      onSelect: () => openPalette(),
+    },
+    {
+      id: "templates",
+      label: "Tạo từ mẫu",
+      shortLabel: "Mẫu",
+      icon: LayoutTemplate,
+      onSelect: () => setShowTemplateModal(true),
+    },
+    {
+      id: "import",
+      label: "Nhập từ file",
+      shortLabel: "Nhập file",
+      icon: Upload,
+      onSelect: () => openImportModal(currentFolderId),
+    },
+    {
+      id: "theme",
+      label: isDarkMode ? "Giao diện Sáng" : "Giao diện Tối",
+      shortLabel: isDarkMode ? "Sáng" : "Tối",
+      icon: isDarkMode ? Sun : Moon,
+      onSelect: () => toggleTheme(),
+    },
+  ];
+
+  const desktopCreateItems: DonutMenuItem[] = [
+    {
+      id: "new-note",
+      label: t("note.create_short"),
+      shortLabel: "Tạo mới",
+      icon: Plus,
+      onSelect: () => openCreateModal(currentFolderId),
+    },
+    {
+      id: "from-template",
+      label: "Tạo từ mẫu",
+      shortLabel: "Từ mẫu",
+      icon: LayoutTemplate,
+      onSelect: () => setShowTemplateModal(true),
+    },
+    {
+      id: "import-file",
+      label: "Nhập ghi chú từ file",
+      shortLabel: "Nhập file",
+      icon: Upload,
+      onSelect: () => openImportModal(currentFolderId),
+    },
+  ];
 
   useEffect(() => {
     setLocalQuery(searchQuery);
@@ -142,21 +189,22 @@ export default function Header() {
       </AlertDialog>
 
       <header className="sticky top-0 z-30 border-b-[1.5px] border-[var(--animal-border-subtle)] bg-card pt-[env(safe-area-inset-top)]">
-        <div className="flex items-center justify-between h-16 px-3 sm:px-4 gap-2">
+        <div className="flex flex-nowrap items-center justify-between h-16 px-3 sm:px-4 gap-2">
           {/* Left section */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-nowrap items-center gap-2 min-w-0">
             <Button
               variant="ghost"
               size="icon"
               aria-label="Mở hoặc đóng thanh bên"
               onClick={isMobile ? toggleMobileSidebar : toggleSidebar}
+              className="shrink-0"
             >
               <Menu className="h-5 w-5" />
             </Button>
 
             {/* Search - Desktop */}
             {!isMobile && isAuthenticated && (
-              <div className="relative w-64 lg:w-80">
+              <div className="relative w-44 lg:w-64 xl:w-80 min-w-0">
                 <Search
                   aria-hidden="true"
                   className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--animal-text-muted)]"
@@ -184,7 +232,7 @@ export default function Header() {
           </div>
 
           {/* Right section */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Search button - Mobile */}
             {isMobile && isAuthenticated && (
               <Button
@@ -198,102 +246,83 @@ export default function Header() {
               </Button>
             )}
 
-            {/* Sort menu */}
-            {isAuthenticated && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Sắp xếp theo">
-                    <SlidersHorizontal className="h-5 w-5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuLabel>Sắp xếp theo</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  {SORT_OPTIONS.map((option) => {
-                    const active =
-                      selectedSort.value === option.value &&
-                      selectedSort.order === option.order;
-                    return (
-                      <DropdownMenuItem
-                        key={`${option.value}-${option.order}`}
-                        onClick={() => setSelectedSort(option)}
-                        className={cn(
-                          active &&
-                            "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] font-bold",
-                        )}
-                      >
-                        {option.label}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {/* Mobile: Notification Bell + single Utility Donut */}
+            {isMobile && isAuthenticated && (
+              <>
+                <NotificationBell />
+                <DonutMenu
+                  items={mobileUtilityItems}
+                  title="Tiện ích"
+                  triggerIcon={SlidersHorizontal}
+                  ariaLabel="Tiện ích nhanh — nhấn giữ hoặc chạm để mở"
+                  triggerVariant="outline"
+                  triggerSize="icon"
+                />
+              </>
             )}
 
-            {/* Command Palette & Notifications (Authenticated) */}
-            {isAuthenticated && (
+            {/* Desktop controls */}
+            {!isMobile && isAuthenticated && (
               <>
                 <Button
                   variant="outline"
                   size="sm"
                   aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
                   onClick={openPalette}
-                  className="hidden sm:inline-flex gap-1.5 px-2.5"
+                  className="gap-1.5 px-2.5"
                 >
                   <Command className="h-3.5 w-3.5" />
                   <span className="text-xs font-bold">Ctrl+K</span>
                 </Button>
                 <NotificationBell />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={
+                    isDarkMode
+                      ? "Chuyển sang chế độ sáng"
+                      : "Chuyển sang chế độ tối"
+                  }
+                  onClick={toggleTheme}
+                >
+                  {isDarkMode ? (
+                    <Sun className="h-5 w-5 text-[var(--animal-warning)]" />
+                  ) : (
+                    <Moon className="h-5 w-5" />
+                  )}
+                </Button>
+                <DonutMenu
+                  items={desktopCreateItems}
+                  title="Tạo ghi chú"
+                  triggerIcon={Plus}
+                  triggerLabel={t("note.create_short")}
+                  ariaLabel="Tạo ghi chú mới (rê chuột hoặc nhấn giữ để mở mẫu / nhập file)"
+                  triggerVariant="default"
+                  triggerSize="default"
+                  primaryTapAction={() => openCreateModal(currentFolderId)}
+                />
               </>
             )}
 
-            {/* Theme toggle */}
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={
-                isDarkMode ? "Chuyển sang chế độ sáng" : "Chuyển sang chế độ tối"
-              }
-              onClick={toggleTheme}
-            >
-              {isDarkMode ? (
-                <Sun className="h-5 w-5 text-[var(--animal-warning)]" />
-              ) : (
-                <Moon className="h-5 w-5" />
-              )}
-            </Button>
-
-            {/* Templates button */}
-            {isAuthenticated && (
+            {/* Guest Theme Toggle */}
+            {!isAuthenticated && (
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                aria-label="Tạo ghi chú từ mẫu"
-                title="Mẫu ghi chú"
-                onClick={() => setShowTemplateModal(true)}
+                aria-label={
+                  isDarkMode
+                    ? "Chuyển sang chế độ sáng"
+                    : "Chuyển sang chế độ tối"
+                }
+                onClick={toggleTheme}
               >
-                <LayoutTemplate className="h-4 w-4" />
+                {isDarkMode ? (
+                  <Sun className="h-5 w-5 text-[var(--animal-warning)]" />
+                ) : (
+                  <Moon className="h-5 w-5" />
+                )}
               </Button>
             )}
-
-            {/* Import button */}
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Nhập ghi chú từ file"
-              onClick={() => openImportModal(currentFolderId)}
-            >
-              <Upload className="h-4 w-4" />
-            </Button>
-
-            {/* New note button - Desktop/Tablet (mobile has bottom nav +) */}
-            <Button
-              onClick={() => openCreateModal(currentFolderId)}
-              className="hidden md:inline-flex gap-1.5"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{t("note.create_short")}</span>
-            </Button>
 
             {/* User Account menu / Guest Login button */}
             {isAuthenticated ? (

@@ -91,16 +91,16 @@ export default function CodeBlock({
       {/* Header toolbar */}
       <div
         className={cn(
-          "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b text-xs select-none",
+          "flex flex-nowrap items-center justify-between gap-2 px-3 sm:px-3.5 py-2 border-b text-xs select-none",
           hasCustomColor
             ? "border-[#4a3520]/15 bg-[#f7efd8]/85 text-[#4a3520]"
             : "border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/85 text-[var(--animal-text-body)]",
         )}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
           <span
             className={cn(
-              "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold",
+              "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap shrink-0",
               hasCustomColor
                 ? "bg-[#4a3520]/10 text-[#4a3520]"
                 : "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]",
@@ -113,12 +113,12 @@ export default function CodeBlock({
               {filename}
             </span>
           )}
-          <span className="text-[11px] opacity-70 tabular-nums">
+          <span className="text-[11px] opacity-70 tabular-nums whitespace-nowrap shrink-0">
             {lineCount} dòng
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-nowrap items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setShowLineNumbers((v) => !v)}

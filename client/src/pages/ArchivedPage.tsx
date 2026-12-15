@@ -6,6 +6,7 @@ import { useSettingsStore } from "@/store/settingsStore";
 import {
   NoteGrid,
   ViewModeSwitcher,
+  SortDonutMenu,
   BulkActionBar,
 } from "@/components/notes";
 import { Button, Pagination } from "@/components/ui";
@@ -40,39 +41,41 @@ export default function ArchivedPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-[16px] bg-[var(--animal-warning)]/20 shrink-0">
-            <Archive className="h-6 w-6 text-[#b8860b] dark:text-[var(--animal-warning)]" />
+      <div className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex flex-nowrap items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 sm:p-2.5 rounded-[16px] bg-[var(--animal-warning)]/20 shrink-0">
+            <Archive className="h-5 w-5 sm:h-6 sm:w-6 text-[#b8860b] dark:text-[var(--animal-warning)]" />
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--animal-text)]">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
               {t("notes.archived_title")}
             </h1>
-            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] tabular-nums">
+            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] truncate tabular-nums">
               {total} {t("notes.count")}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <Button
-            variant={selectionMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => {
-              setSelectionMode((prev) => !prev);
-              setSelectedIds([]);
-            }}
-            className="gap-1.5"
-            aria-pressed={selectionMode}
-          >
-            <CheckSquare className="h-4 w-4" />
-            <span className="hidden sm:inline">Chọn nhiều</span>
-          </Button>
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
           <ViewModeSwitcher
             value={settings.viewMode}
             onChange={(mode) => updateSettings({ viewMode: mode })}
           />
+          <SortDonutMenu />
+          <Button
+            variant={selectionMode ? "default" : "outline"}
+            size="sm"
+            aria-label="Chọn nhiều ghi chú"
+            onClick={() => {
+              setSelectionMode((prev) => !prev);
+              setSelectedIds([]);
+            }}
+            className="gap-1.5 px-2.5 lg:px-3 whitespace-nowrap shrink-0"
+            aria-pressed={selectionMode}
+          >
+            <CheckSquare className="h-4 w-4 shrink-0" />
+            <span className="hidden lg:inline">Chọn</span>
+          </Button>
         </div>
       </div>
 

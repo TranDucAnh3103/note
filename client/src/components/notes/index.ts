@@ -12,6 +12,7 @@ export { default as AnchoredNoteViewer } from "./AnchoredNoteViewer";
 export { default as CommentPanel } from "./CommentPanel";
 export { default as ShareNoteModal } from "./ShareNoteModal";
 export { default as ViewModeSwitcher } from "./ViewModeSwitcher";
+export { default as SortDonutMenu } from "./SortDonutMenu";
 export { default as NoteTableView } from "./NoteTableView";
 export { default as BulkActionBar } from "./BulkActionBar";
 export { default as NoteToc } from "./NoteToc";

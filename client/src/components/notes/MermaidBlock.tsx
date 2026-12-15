@@ -156,33 +156,34 @@ export default function MermaidBlock({
         {/* Header */}
         <div
           className={cn(
-            "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b text-xs select-none",
+            "flex flex-nowrap items-center justify-between gap-2 px-3 sm:px-3.5 py-2 border-b text-xs select-none",
             hasCustomColor
               ? "border-[#4a3520]/15 bg-[#f7efd8]/85 text-[#4a3520]"
               : "border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/85 text-[var(--animal-text-body)]",
           )}
         >
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
-              <GitBranch className="h-3 w-3" />
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap shrink-0 bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
+              <GitBranch className="h-3 w-3 shrink-0" />
               Mermaid
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex flex-nowrap items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setShowSource((v) => !v)}
+              aria-label={showSource ? "Xem sơ đồ" : "Xem mã nguồn Mermaid"}
               aria-pressed={showSource}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                "inline-flex h-7 items-center gap-1 rounded-full px-2 sm:px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                 showSource
                   ? "bg-[var(--animal-primary)] text-white"
                   : "hover:bg-black/5 dark:hover:bg-white/10",
               )}
             >
-              <Code2 className="h-3 w-3" />
-              <span>{showSource ? "Xem sơ đồ" : "Mã nguồn"}</span>
+              <Code2 className="h-3 w-3 shrink-0" />
+              <span className="hidden sm:inline">{showSource ? "Xem sơ đồ" : "Mã nguồn"}</span>
             </button>
 
             {svg && !showSource && (

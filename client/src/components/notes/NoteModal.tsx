@@ -6,7 +6,8 @@ import { z } from "zod";
 import {
   Hash,
   Plus,
-  Sparkles,
+  Bot,
+  FileText,
   Check,
   FolderOpen,
   ChevronDown,
@@ -25,7 +26,6 @@ import {
   Table,
   Quote,
   Link2,
-  Wand2,
   FolderPlus,
   X,
 } from "lucide-react";
@@ -36,7 +36,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
-import { Button, Input, Select, Badge, Label } from "@/components/ui";
+import {
+  Button,
+  DonutMenu,
+  Input,
+  Select,
+  Badge,
+  Label,
+  type DonutMenuItem,
+} from "@/components/ui";
 import DonutColorPicker from "./DonutColorPicker";
 import NoteRenderer from "./NoteRenderer";
 import {
@@ -591,78 +599,119 @@ export default function NoteModal() {
 
   const hasCustomColor = Boolean(watchedColor);
 
+  const formatDonutItems: DonutMenuItem[] = [
+    {
+      id: "markdown",
+      label: "Định dạng Markdown",
+      shortLabel: "Markdown",
+      icon: FileText,
+      active: watchedFormat === "markdown",
+      onSelect: () => setValue("format", "markdown", { shouldDirty: true }),
+    },
+    {
+      id: "code",
+      label: "Mã nguồn (Code)",
+      shortLabel: "Code",
+      icon: Code2,
+      active: watchedFormat === "code",
+      onSelect: () => setValue("format", "code", { shouldDirty: true }),
+    },
+    {
+      id: "plain",
+      label: "Văn bản thuần",
+      shortLabel: "Thuần",
+      icon: Pencil,
+      active: watchedFormat === "plain",
+      onSelect: () => setValue("format", "plain", { shouldDirty: true }),
+    },
+  ];
+
+  const currentFormatMeta =
+    formatDonutItems.find((item) => item.active) || formatDonutItems[0];
+
+  const aiFooterDonutItems: DonutMenuItem[] = [
+    {
+      id: "ai-suggest",
+      label: isSuggestingMeta ? "Đang gợi ý..." : "AI Gợi ý thẻ & tiêu đề",
+      shortLabel: "AI Gợi ý",
+      icon: Bot,
+      disabled:
+        isSuggestingMeta || (!watchedTitle.trim() && !watchedContent.trim()),
+      onSelect: handleSuggestMetadata,
+    },
+    ...(watchedFormat !== "code"
+      ? [
+          {
+            id: "ai-format",
+            label: isFormatting ? "Đang định dạng..." : "AI Format nội dung",
+            shortLabel: "AI Format",
+            icon: FileCode2,
+            disabled: isFormatting || !watchedContent.trim(),
+            onSelect: handleAiFormat,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <Dialog open={isOpen} onOpenChange={closeModal}>
       <DialogContent
         className={cn(
-          "w-[calc(100vw-0.75rem)] sm:w-full h-[92dvh] sm:h-[min(88dvh,780px)] max-h-[94dvh] flex flex-col p-3.5 sm:p-6 gap-3 overflow-y-auto transition-[max-width] duration-200",
+          "w-[calc(100vw-0.75rem)] sm:w-full h-[92dvh] sm:h-[min(88dvh,780px)] max-h-[94dvh] flex flex-col p-3.5 sm:p-6 gap-3 overflow-y-auto transition-[max-width] duration-200 motion-reduce:transition-none",
           editorMode === "split" ? "max-w-[1120px]" : "max-w-[800px]",
         )}
       >
-        <DialogHeader className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pr-8">
-          <DialogTitle>
+        <DialogHeader className="shrink-0 flex flex-nowrap items-center justify-between gap-2 pr-8">
+          <DialogTitle className="min-w-0 truncate text-base sm:text-lg">
             {mode === "edit" ? "Chỉnh sửa ghi chú" : "Tạo ghi chú mới"}
           </DialogTitle>
 
           {/* Format + Editor Mode Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Format switcher */}
-            <div className="inline-flex rounded-full border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/80 p-0.5">
-              {(
-                [
-                  { id: "markdown", label: "Markdown" },
-                  { id: "code", label: "Code" },
-                  { id: "plain", label: "Thuần" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    setValue("format", item.id, { shouldDirty: true })
-                  }
-                  aria-pressed={watchedFormat === item.id}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
-                    watchedFormat === item.id
-                      ? "bg-[var(--animal-primary)] text-white"
-                      : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+            {/* Compact 1-icon Format Donut */}
+            <DonutMenu
+              items={formatDonutItems}
+              title="Định dạng"
+              triggerIcon={currentFormatMeta.icon}
+              triggerLabel={currentFormatMeta.shortLabel}
+              labelBreakpoint="sm"
+              ariaLabel={`Định dạng nội dung (${currentFormatMeta.shortLabel}) — nhấn giữ hoặc rê chuột để đổi`}
+              triggerVariant="outline"
+              triggerSize="sm"
+              triggerClassName="h-8 px-2 sm:px-2.5"
+            />
 
             {/* Write / Preview / Split switcher */}
-            <div className="inline-flex rounded-full border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/80 p-0.5">
+            <div className="inline-flex flex-nowrap rounded-full border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/80 p-0.5 shrink-0">
               <button
                 type="button"
+                aria-label="Chế độ soạn thảo"
                 onClick={() => setEditorMode("write")}
                 aria-pressed={editorMode === "write"}
                 className={cn(
-                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                  "inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                   editorMode === "write"
                     ? "bg-card text-[var(--animal-text)] shadow-[var(--animal-shadow-sm)]"
                     : "text-[var(--animal-text-muted)] hover:text-[var(--animal-text)]",
                 )}
               >
-                <Pencil className="h-3 w-3" />
-                <span>Soạn</span>
+                <Pencil className="h-3 w-3 shrink-0" />
+                <span className="hidden sm:inline">Soạn</span>
               </button>
               <button
                 type="button"
+                aria-label="Chế độ xem trước"
                 onClick={() => setEditorMode("preview")}
                 aria-pressed={editorMode === "preview"}
                 className={cn(
-                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                  "inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                   editorMode === "preview"
                     ? "bg-card text-[var(--animal-text)] shadow-[var(--animal-shadow-sm)]"
                     : "text-[var(--animal-text-muted)] hover:text-[var(--animal-text)]",
                 )}
               >
-                <Eye className="h-3 w-3" />
-                <span>Xem</span>
+                <Eye className="h-3 w-3 shrink-0" />
+                <span className="hidden sm:inline">Xem</span>
               </button>
               <button
                 type="button"
@@ -719,7 +768,7 @@ export default function NoteModal() {
                   {...register("title")}
                   placeholder="Tiêu đề ghi chú..."
                   className={cn(
-                    "w-full bg-transparent text-[18px] sm:text-xl font-extrabold tracking-tight focus:outline-none",
+                    "w-full rounded-[10px] px-1 -mx-1 bg-transparent text-[18px] sm:text-xl font-extrabold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                     watchedColor
                       ? "text-[#4a3520] placeholder:text-[#735b42]/75"
                       : "text-[var(--animal-text)] placeholder:text-[var(--animal-text-muted)]/70",
@@ -824,7 +873,7 @@ export default function NoteModal() {
                         : "Viết Markdown, công thức $E=mc^2$, [[liên kết ghi chú]], code block ```ts hoặc sơ đồ ```mermaid..."
                     }
                     className={cn(
-                      "flex-1 w-full min-h-0 resize-none bg-transparent px-4 py-3 text-base sm:text-[15px] leading-relaxed focus:outline-none note-content overscroll-contain",
+                      "flex-1 w-full min-h-0 resize-none bg-transparent px-4 py-3 text-base sm:text-[15px] leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--animal-primary)] note-content overscroll-contain",
                       watchedFormat === "code" && "font-mono sm:text-[13.5px]",
                       watchedColor
                         ? "text-[#4a3520] placeholder:text-[#735b42]/75"
@@ -909,40 +958,58 @@ export default function NoteModal() {
 
               {settings.aiEnabled && (
                 <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={
-                      isSuggestingMeta ||
-                      (!watchedTitle.trim() && !watchedContent.trim())
-                    }
-                    onClick={handleSuggestMetadata}
-                    className={cn(
-                      "h-7 px-2.5 gap-1 text-xs",
-                      watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
-                    )}
-                  >
-                    <Wand2 className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
-                    {isSuggestingMeta ? "Đang gợi ý..." : "AI Gợi ý"}
-                  </Button>
-
-                  {watchedFormat !== "code" && (
+                  <div className="sm:hidden">
+                    <DonutMenu
+                      items={aiFooterDonutItems}
+                      title="Trợ lý AI"
+                      triggerIcon={Bot}
+                      triggerLabel="AI"
+                      disabled={isSuggestingMeta || isFormatting}
+                      ariaLabel="Trợ lý AI — nhấn giữ để gợi ý thẻ hoặc format"
+                      triggerVariant="ghost"
+                      triggerSize="sm"
+                      triggerClassName={cn(
+                        "h-7 px-2 [&_span]:inline",
+                        watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
+                      )}
+                    />
+                  </div>
+                  <div className="hidden sm:flex items-center gap-1">
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={isFormatting || !watchedContent.trim()}
-                      onClick={handleAiFormat}
+                      disabled={
+                        isSuggestingMeta ||
+                        (!watchedTitle.trim() && !watchedContent.trim())
+                      }
+                      onClick={handleSuggestMetadata}
                       className={cn(
                         "h-7 px-2.5 gap-1 text-xs",
                         watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
                       )}
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
-                      {isFormatting ? "Đang sửa..." : "AI Format"}
+                      <Bot className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
+                      {isSuggestingMeta ? "Đang gợi ý..." : "AI Gợi ý"}
                     </Button>
-                  )}
+
+                    {watchedFormat !== "code" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={isFormatting || !watchedContent.trim()}
+                        onClick={handleAiFormat}
+                        className={cn(
+                          "h-7 px-2.5 gap-1 text-xs",
+                          watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
+                        )}
+                      >
+                        <FileCode2 className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
+                        {isFormatting ? "Đang sửa..." : "AI Format"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -953,7 +1020,7 @@ export default function NoteModal() {
             <div className="shrink-0 rounded-[18px] border border-[var(--animal-primary)]/40 bg-[var(--animal-primary-bg)]/85 p-3 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[var(--animal-text)] flex items-center gap-1.5">
-                  <Wand2 className="h-3.5 w-3.5 text-[var(--animal-primary)]" />
+                  <Bot className="h-3.5 w-3.5 text-[var(--animal-primary)]" />
                   Gợi ý từ 9Router AI
                   {aiSuggestion.reason && (
                     <span className="font-normal text-[var(--animal-text-muted)]">
@@ -1042,25 +1109,25 @@ export default function NoteModal() {
 
           {/* Compact Collapsible Option Toggles */}
           <div className="shrink-0 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 aria-expanded={activeOptionPanel === "folder"}
                 onClick={() => toggleOptionPanel("folder")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-3 text-xs font-semibold transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
+                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-2.5 sm:px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
                   activeOptionPanel === "folder" || selectedFolderName
                     ? "border-[var(--animal-primary)]/50 bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
                     : "border-[var(--animal-border)] bg-[var(--animal-bg-content)] text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)]",
                 )}
               >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span className="max-w-[110px] truncate">
+                <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[76px] sm:max-w-[110px] truncate">
                   {selectedFolderName || "Thư mục"}
                 </span>
                 <ChevronDown
                   className={cn(
-                    "h-3.5 w-3.5 transition-transform duration-150",
+                    "h-3.5 w-3.5 shrink-0 transition-transform duration-150",
                     activeOptionPanel === "folder" && "rotate-180",
                   )}
                 />
@@ -1078,13 +1145,13 @@ export default function NoteModal() {
                 aria-expanded={activeOptionPanel === "tags"}
                 onClick={() => toggleOptionPanel("tags")}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-3 text-xs font-semibold transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
+                  "inline-flex h-9 items-center gap-1.5 rounded-full border-2 px-2.5 sm:px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
                   activeOptionPanel === "tags" || watchedTags.length > 0
                     ? "border-[var(--animal-primary)]/50 bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]"
                     : "border-[var(--animal-border)] bg-[var(--animal-bg-content)] text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)]",
                 )}
               >
-                <Hash className="h-3.5 w-3.5" />
+                <Hash className="h-3.5 w-3.5 shrink-0" />
                 <span className="tabular-nums">
                   {watchedTags.length > 0
                     ? `Thẻ (${watchedTags.length})`
@@ -1092,7 +1159,7 @@ export default function NoteModal() {
                 </span>
                 <ChevronDown
                   className={cn(
-                    "h-3.5 w-3.5 transition-transform duration-150",
+                    "h-3.5 w-3.5 shrink-0 transition-transform duration-150",
                     activeOptionPanel === "tags" && "rotate-180",
                   )}
                 />
@@ -1101,7 +1168,7 @@ export default function NoteModal() {
 
             {/* Folder Panel */}
             {activeOptionPanel === "folder" && (
-              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 animate-animal-fade-up">
+              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 animate-animal-fade-up motion-reduce:animate-none">
                 <Label htmlFor="note-folder" className="mb-1.5 block text-xs">
                   Chọn thư mục lưu trữ
                 </Label>
@@ -1118,7 +1185,7 @@ export default function NoteModal() {
 
             {/* Tags Panel */}
             {activeOptionPanel === "tags" && (
-              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 space-y-2 relative animate-animal-fade-up">
+              <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3 space-y-2 relative animate-animal-fade-up motion-reduce:animate-none">
                 <Label htmlFor="note-tag-input" className="block text-xs">
                   Thẻ (tối đa 10 thẻ)
                 </Label>
@@ -1192,7 +1259,7 @@ export default function NoteModal() {
             )}
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-2.5 pt-1 select-none">
+          <div className="shrink-0 flex flex-nowrap items-center justify-end gap-2.5 pt-1 select-none">
             <Button
               type="button"
               variant="outline"

@@ -426,7 +426,7 @@ const NoteCard = memo(function NoteCard({
     <Link to={`/notes/${note._id}`} className="block h-full note-card-perf">
       <article
         className={cn(
-          "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-4 animal-card-hover",
+          "group relative h-full flex flex-col justify-between rounded-[20px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-3.5 sm:p-4 animal-card-hover",
           (isActive || selected) && "ring-2 ring-[var(--animal-primary)]",
           hasCustomColor && "border-[#4a3520]/15",
         )}
@@ -581,12 +581,13 @@ const NoteCard = memo(function NoteCard({
           {/* Footer */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1 min-w-0">
-              {note.tags.slice(0, 3).map((tag) => (
+              {note.tags.slice(0, 3).map((tag, tagIdx) => (
                 <Badge
                   key={tag}
                   variant="secondary"
                   className={cn(
-                    "text-xs max-w-[110px] truncate",
+                    "text-xs max-w-[100px] sm:max-w-[110px] truncate",
+                    tagIdx === 2 && "hidden sm:inline-flex",
                     hasCustomColor &&
                       "bg-white/65 text-[#4a3520] border-[#4a3520]/15",
                   )}
@@ -594,11 +595,22 @@ const NoteCard = memo(function NoteCard({
                   {tag}
                 </Badge>
               ))}
+              {note.tags.length > 2 && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-xs sm:hidden tabular-nums",
+                    hasCustomColor && "border-[#4a3520]/30 text-[#4a3520]",
+                  )}
+                >
+                  +{note.tags.length - 2}
+                </Badge>
+              )}
               {note.tags.length > 3 && (
                 <Badge
                   variant="outline"
                   className={cn(
-                    "text-xs",
+                    "text-xs hidden sm:inline-flex tabular-nums",
                     hasCustomColor && "border-[#4a3520]/30 text-[#4a3520]",
                   )}
                 >

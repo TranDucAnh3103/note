@@ -8,6 +8,7 @@ import {
   Bot,
   FolderKanban,
   CheckSquare,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useNotes, useFolder, useI18n } from "@/hooks";
 import { useSearchStore } from "@/store";
@@ -17,9 +18,14 @@ import {
   SmartCaptureModal,
   AiOrganizeModal,
   ViewModeSwitcher,
+  SortDonutMenu,
   BulkActionBar,
 } from "@/components/notes";
-import { Button, Pagination } from "@/components/ui";
+import {
+  DonutMenu,
+  Pagination,
+  type DonutMenuItem,
+} from "@/components/ui";
 
 const PAGE_SIZE = 24;
 
@@ -69,66 +75,74 @@ export default function NotesPage() {
     pageTitle = `${t("app.search")}: "${searchQuery}"`;
   }
 
+  const actionItems: DonutMenuItem[] = [
+    {
+      id: "select-many",
+      label: selectionMode ? "Tắt chọn nhiều" : "Chọn nhiều ghi chú",
+      shortLabel: selectionMode ? "Tắt chọn" : "Chọn nhiều",
+      icon: CheckSquare,
+      active: selectionMode,
+      onSelect: () => {
+        setSelectionMode((prev) => !prev);
+        setSelectedIds([]);
+      },
+    },
+    ...(settings.aiEnabled && !folderId && !tag
+      ? [
+          {
+            id: "smart-capture",
+            label: "Dán nhanh AI",
+            shortLabel: "Dán AI",
+            icon: Bot,
+            onSelect: () => setShowSmartCapture(true),
+          },
+          {
+            id: "ai-organize",
+            label: "AI Sắp xếp ghi chú",
+            shortLabel: "AI Sắp xếp",
+            icon: FolderKanban,
+            onSelect: () => setShowOrganize(true),
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-5 max-w-7xl mx-auto">
       {/* Page header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex flex-nowrap items-center gap-2.5 sm:gap-3 min-w-0">
           <div
-            className="p-2.5 rounded-[16px] shrink-0"
+            className="p-2 sm:p-2.5 rounded-[16px] shrink-0"
             style={{ backgroundColor: `${pageColor}22` }}
           >
-            <PageIcon className="h-6 w-6" style={{ color: pageColor }} />
+            <PageIcon className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: pageColor }} />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
               {pageTitle}
             </h1>
-            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)]">
+            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] truncate tabular-nums">
               {total} {t("notes.count")}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {settings.aiEnabled && !folderId && !tag && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowSmartCapture(true)}
-                className="gap-1.5"
-              >
-                <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
-                <span className="hidden sm:inline">Dán nhanh AI</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowOrganize(true)}
-                className="gap-1.5"
-              >
-                <FolderKanban className="h-4 w-4 text-[var(--animal-primary)]" />
-                <span className="hidden sm:inline">AI Sắp xếp</span>
-              </Button>
-            </>
-          )}
-          <Button
-            variant={selectionMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => {
-              setSelectionMode((prev) => !prev);
-              setSelectedIds([]);
-            }}
-            className="gap-1.5"
-            aria-pressed={selectionMode}
-          >
-            <CheckSquare className="h-4 w-4" />
-            <span className="hidden sm:inline">Chọn nhiều</span>
-          </Button>
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
           <ViewModeSwitcher
             value={settings.viewMode}
             onChange={(mode) => updateSettings({ viewMode: mode })}
+          />
+          <SortDonutMenu />
+          <DonutMenu
+            items={actionItems}
+            title="Thao tác"
+            triggerIcon={SlidersHorizontal}
+            triggerLabel="Thao tác"
+            ariaLabel="Mở vòng thao tác ghi chú (chọn nhiều, AI)"
+            triggerVariant={selectionMode ? "default" : "outline"}
+            triggerSize="sm"
+            triggerClassName="px-2.5 sm:px-3"
           />
         </div>
       </div>

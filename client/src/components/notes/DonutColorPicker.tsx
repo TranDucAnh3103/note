@@ -257,7 +257,7 @@ export default function DonutColorPicker({
           }
         }}
         className={cn(
-          "inline-flex h-9 items-center gap-2 rounded-full border-2 px-3 text-xs font-semibold transition-colors select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
+          "inline-flex h-9 items-center gap-1.5 sm:gap-2 rounded-full border-2 px-2.5 sm:px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)] focus-visible:ring-offset-2",
           value
             ? "border-[var(--animal-border)] text-[#4a3520]"
             : "border-[var(--animal-border)] bg-[var(--animal-bg-content)] text-[var(--animal-text-body)] hover:bg-[var(--animal-bg-secondary)]",
@@ -270,8 +270,8 @@ export default function DonutColorPicker({
             background: value || DONUT_CONIC_GRADIENT,
           }}
         />
-        <span>Màu nền</span>
-        {!value && <Palette className="h-3.5 w-3.5 opacity-70" />}
+        <span className="hidden sm:inline">Màu nền</span>
+        {!value && <Palette className="h-3.5 w-3.5 opacity-70 shrink-0" />}
       </button>
 
       {isOpen && (
@@ -289,7 +289,7 @@ export default function DonutColorPicker({
             aria-valuemax={359}
             aria-valuenow={activeHue ?? 0}
             tabIndex={0}
-            className="relative h-[168px] w-[168px] rounded-full border-2 border-[var(--animal-border)] shadow-[var(--animal-shadow-lg)] cursor-crosshair touch-none flex items-center justify-center animate-animal-zoom-in"
+            className="relative h-[168px] w-[168px] rounded-full border-2 border-[var(--animal-border)] shadow-[var(--animal-shadow-lg)] cursor-crosshair touch-none flex items-center justify-center animate-animal-zoom-in motion-reduce:animate-none"
             style={{ background: DONUT_CONIC_GRADIENT }}
           >
             {/* Indicator Knob along donut ring */}

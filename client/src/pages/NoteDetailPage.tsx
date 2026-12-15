@@ -23,7 +23,6 @@ import {
   Share2,
   MessageSquare,
   MapPin,
-  ChevronDown,
   Plus,
   ListTree,
   History,
@@ -33,6 +32,9 @@ import {
   Link2,
   Focus,
   X,
+  SlidersHorizontal,
+  GitBranch,
+  CheckSquare,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -51,7 +53,7 @@ import {
   NOTES_QUERY_KEY,
 } from "@/hooks";
 import { useNoteModalStore, useSettingsStore } from "@/store";
-import { Button, Badge, LoadingScreen, EmptyState } from "@/components/ui";
+import { Button, Badge, DonutMenu, LoadingScreen, EmptyState, type DonutMenuItem } from "@/components/ui";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -317,6 +319,143 @@ export default function NoteDetailPage() {
     tocItems.length > 0 &&
     showToc;
 
+  const shareCommentItems: DonutMenuItem[] = [
+    {
+      id: "share-modal",
+      label: shareData?.share?.isActive ? "Cài đặt chia sẻ" : "Chia sẻ công khai",
+      shortLabel: "Chia sẻ",
+      icon: Share2,
+      active: Boolean(shareData?.share?.isActive),
+      onSelect: () => setShowShareModal(true),
+    },
+    {
+      id: "toggle-comments",
+      label: `Bảng góp ý (${comments.filter((c) => !c.parentId).length})`,
+      shortLabel: "Góp ý",
+      icon: MessageSquare,
+      active: isCommentsVisible,
+      badge: openCommentsCount > 0 ? openCommentsCount : undefined,
+      onSelect: () => setShowCommentsPanel((v) => !v),
+    },
+    {
+      id: "pin-comment",
+      label: isPinMode ? "Tắt ghim vị trí" : "Ghim vị trí góp ý",
+      shortLabel: "Ghim điểm",
+      icon: MapPin,
+      active: isPinMode,
+      disabled: viewSource || !note.content,
+      onSelect: () => {
+        setShowCommentsPanel(true);
+        setIsPinMode((v) => !v);
+      },
+    },
+    {
+      id: "copy-content",
+      label: "Sao chép nội dung",
+      shortLabel: "Sao chép",
+      icon: Copy,
+      onSelect: handleCopyContent,
+    },
+  ];
+
+  const aiAssistItems: DonutMenuItem[] = [
+    {
+      id: "ai-summarize",
+      label: note.isAiProcessed ? "Đã tóm tắt AI" : t("note.ai_summarize"),
+      shortLabel: "Tóm tắt",
+      icon: Bot,
+      disabled: isSummarizing || note.isAiProcessed,
+      onSelect: handleSummarize,
+    },
+    {
+      id: "ai-explain",
+      label: "Giải thích Code / Nội dung",
+      shortLabel: "Giải thích",
+      icon: Code2,
+      onSelect: () => handleAssist("explain-code", "Giải thích mã nguồn"),
+    },
+    {
+      id: "ai-optimize",
+      label: "Tối ưu & Review Code",
+      shortLabel: "Tối ưu",
+      icon: CheckSquare,
+      onSelect: () => handleAssist("optimize-code", "Gợi ý tối ưu Code"),
+    },
+    {
+      id: "ai-mermaid",
+      label: "Chuyển thành sơ đồ Mermaid",
+      shortLabel: "Sơ đồ",
+      icon: GitBranch,
+      onSelect: () => handleAssist("to-mermaid", "Sơ đồ Mermaid từ nội dung"),
+    },
+    {
+      id: "ai-checklist",
+      label: "Trích xuất Checklist",
+      shortLabel: "Checklist",
+      icon: FileText,
+      onSelect: () => handleAssist("extract-checklist", "Checklist công việc"),
+    },
+  ];
+
+  const readerDonutItems: DonutMenuItem[] = [
+    ...(noteFormat !== "plain"
+      ? [
+          {
+            id: "view-rendered",
+            label: "Xem định dạng đẹp",
+            shortLabel: "Định dạng",
+            icon: Eye,
+            active: !viewSource,
+            onSelect: () => setViewSource(false),
+          },
+          {
+            id: "view-source",
+            label: "Xem mã nguồn",
+            shortLabel: "Mã nguồn",
+            icon: Code2,
+            active: viewSource,
+            onSelect: () => setViewSource(true),
+          },
+        ]
+      : []),
+    ...(!isCommentsVisible && tocItems.length > 0 && !viewSource
+      ? [
+          {
+            id: "toggle-toc",
+            label: showToc ? "Ẩn mục lục" : "Hiện mục lục",
+            shortLabel: "Mục lục",
+            icon: ListTree,
+            active: showToc,
+            onSelect: () => setShowToc((v) => !v),
+          },
+        ]
+      : []),
+    ...(note.content
+      ? [
+          {
+            id: "zen-mode",
+            label: "Đọc tập trung (Zen)",
+            shortLabel: "Zen Mode",
+            icon: Focus,
+            active: isZenMode,
+            onSelect: () => setIsZenMode(true),
+          },
+        ]
+      : []),
+    ...(!isCommentsVisible
+      ? [
+          {
+            id: "wide-mode",
+            label: wideMode ? "Thu gọn khung đọc" : "Mở rộng khung đọc",
+            shortLabel: wideMode ? "Vừa mắt" : "Mở rộng",
+            icon: wideMode ? Minimize2 : Maximize2,
+            active: wideMode,
+            onSelect: () => setWideMode((v) => !v),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div
       className={cn(
@@ -444,108 +583,50 @@ export default function NoteDetailPage() {
             </div>
           </div>
 
-          {/* Primary Actions + Overflow Menu */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              variant={shareData?.share?.isActive ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => setShowShareModal(true)}
-              className="gap-1.5"
-            >
-              <Share2 className="h-4 w-4 text-[var(--animal-primary)]" />
-              <span>
-                {shareData?.share?.isActive ? "Đang chia sẻ" : "Chia sẻ"}
-              </span>
-            </Button>
-
-            <Button
-              variant={isCommentsVisible ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => setShowCommentsPanel((v) => !v)}
-              className="gap-1.5"
-            >
-              <MessageSquare className="h-4 w-4" />
-              <span className="tabular-nums">
-                Góp ý ({comments.filter((c) => !c.parentId).length})
-              </span>
-              {openCommentsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[var(--animal-primary)] text-white text-[10px] font-black tabular-nums">
-                  {openCommentsCount}
-                </span>
-              )}
-            </Button>
-
-            {settings.aiEnabled && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isSummarizing || isAssisting}
-                    className="gap-1.5"
-                  >
-                    <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
-                    <span>
-                      {isSummarizing || isAssisting
-                        ? "AI đang xử lý..."
-                        : "Trợ lý AI"}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  <DropdownMenuItem
-                    onClick={handleSummarize}
-                    disabled={isSummarizing || note.isAiProcessed}
-                  >
-                    <Bot className="h-4 w-4 mr-2" />
-                    {note.isAiProcessed ? "Đã tóm tắt AI" : t("note.ai_summarize")}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleAssist("explain-code", "Giải thích mã nguồn")
-                    }
-                  >
-                    <Code2 className="h-4 w-4 mr-2" />
-                    Giải thích Code / Nội dung
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleAssist("optimize-code", "Gợi ý tối ưu Code")
-                    }
-                  >
-                    <Code2 className="h-4 w-4 mr-2" />
-                    Tối ưu &amp; Review Code
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleAssist("to-mermaid", "Sơ đồ Mermaid từ nội dung")
-                    }
-                  >
-                    <Bot className="h-4 w-4 mr-2" />
-                    Chuyển thành sơ đồ Mermaid
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleAssist("extract-checklist", "Checklist công việc")
-                    }
-                  >
-                    <FileText className="h-4 w-4 mr-2" />
-                    Trích xuất Checklist
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
+          {/* Primary Actions + Donut Controls */}
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               size="sm"
               onClick={() => openEditModal(note)}
-              className="gap-1.5"
+              className="gap-1.5 px-3 whitespace-nowrap shrink-0"
             >
-              <Edit className="h-4 w-4" />
-              {t("note.edit")}
+              <Edit className="h-4 w-4 shrink-0" />
+              <span>{t("note.edit")}</span>
             </Button>
+
+            <DonutMenu
+              items={shareCommentItems}
+              title="Chia sẻ & Góp ý"
+              triggerIcon={shareData?.share?.isActive ? Share2 : MessageSquare}
+              triggerLabel={
+                shareData?.share?.isActive ? "Đang chia sẻ" : "Chia sẻ"
+              }
+              badgeCount={openCommentsCount}
+              ariaLabel="Chia sẻ & Góp ý — nhấn giữ hoặc rê chuột để mở vòng chọn"
+              triggerVariant={
+                shareData?.share?.isActive || isCommentsVisible
+                  ? "secondary"
+                  : "outline"
+              }
+              triggerSize="sm"
+              triggerClassName="px-2.5 sm:px-3"
+            />
+
+            {settings.aiEnabled && (
+              <DonutMenu
+                items={aiAssistItems}
+                title="Trợ lý AI"
+                triggerIcon={Bot}
+                triggerLabel={
+                  isSummarizing || isAssisting ? "Đang xử lý..." : "AI"
+                }
+                disabled={isSummarizing || isAssisting}
+                ariaLabel="Trợ lý AI — nhấn giữ hoặc rê chuột để chọn tác vụ AI"
+                triggerVariant="outline"
+                triggerSize="sm"
+                triggerClassName="px-2.5 sm:px-3"
+              />
+            )}
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -668,40 +749,44 @@ export default function NoteDetailPage() {
       {/* AI Assist Result Card */}
       {assistResult && (
         <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-extrabold text-sm text-[var(--animal-text)]">
-              <Bot className="h-4 w-4 text-[var(--animal-primary)]" />
-              <span>{assistResult.title}</span>
+          <div className="flex flex-nowrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 font-extrabold text-sm text-[var(--animal-text)]">
+              <Bot className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
+              <span className="truncate">{assistResult.title}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
+                aria-label="Sao chép kết quả AI"
                 onClick={() => {
                   navigator.clipboard.writeText(assistResult.content);
                   toast.success("Đã sao chép kết quả AI");
                 }}
+                className="px-2.5 sm:px-3"
               >
-                Sao chép
+                <Copy className="h-3.5 w-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Sao chép</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 onClick={handleAppendAssistToNote}
                 disabled={updateNote.isPending}
-                className="gap-1"
+                className="gap-1 whitespace-nowrap"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Chèn vào ghi chú</span>
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>Chèn</span>
               </Button>
               <Button
                 type="button"
-                size="sm"
+                size="icon-sm"
                 variant="ghost"
+                aria-label="Đóng kết quả AI"
                 onClick={() => setAssistResult(null)}
               >
-                Đóng
+                <X className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -710,126 +795,146 @@ export default function NoteDetailPage() {
       )}
 
       {/* Reader mode & display bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/55 px-3.5 py-2">
-        <div className="flex items-center gap-2 text-xs font-bold text-[var(--animal-text-body)]">
+      <div className="flex flex-nowrap items-center justify-between gap-2 rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/55 px-3 sm:px-3.5 py-2">
+        <div className="flex items-center gap-2 min-w-0 text-xs font-bold text-[var(--animal-text-body)]">
           {noteFormat === "code" ? (
             <>
-              <Code2 className="h-4 w-4 text-[var(--animal-primary)]" />
-              <span>Code • {getLanguageLabel(note.language)}</span>
+              <Code2 className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
+              <span className="truncate">Code • {getLanguageLabel(note.language)}</span>
             </>
           ) : noteFormat === "plain" ? (
             <>
-              <FileText className="h-4 w-4 text-[var(--animal-text-muted)]" />
-              <span>Văn bản thuần</span>
+              <FileText className="h-4 w-4 text-[var(--animal-text-muted)] shrink-0" />
+              <span className="truncate">Văn bản thuần</span>
             </>
           ) : (
             <>
-              <FileText className="h-4 w-4 text-[var(--animal-primary)]" />
-              <span>Markdown &amp; Sơ đồ</span>
+              <FileText className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
+              <span className="truncate">Markdown &amp; Sơ đồ</span>
             </>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
           {isCommentsVisible && !viewSource && Boolean(note.content) && (
             <button
               type="button"
               onClick={() => setIsPinMode((v) => !v)}
               aria-pressed={isPinMode}
               className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                "inline-flex items-center gap-1 rounded-full border px-2.5 sm:px-3 py-1 text-xs font-bold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
                 isPinMode
                   ? "bg-[var(--animal-primary)] text-white border-transparent"
                   : "border-[var(--animal-border-subtle)] bg-card text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)]",
               )}
             >
-              <MapPin className="h-3.5 w-3.5" />
-              <span>{isPinMode ? "Đang ghim..." : "Ghim vị trí"}</span>
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isPinMode ? "Đang ghim..." : "Ghim vị trí"}</span>
             </button>
           )}
 
-          {noteFormat !== "plain" && (
-            <div className="inline-flex rounded-full border border-[var(--animal-border-subtle)] bg-card p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewSource(false)}
-                aria-pressed={!viewSource}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
-                  !viewSource
-                    ? "bg-[var(--animal-primary)] text-white"
-                    : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
-                )}
-              >
-                <Eye className="h-3.5 w-3.5" />
-                <span>Định dạng</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewSource(true)}
-                aria-pressed={viewSource}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
-                  viewSource
-                    ? "bg-[var(--animal-primary)] text-white"
-                    : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
-                )}
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                <span>Mã nguồn</span>
-              </button>
+          {/* Mobile & Tablet: single Donut for all Reader options */}
+          {readerDonutItems.length > 0 && (
+            <div className="lg:hidden">
+              <DonutMenu
+                items={readerDonutItems}
+                title="Chế độ đọc"
+                triggerIcon={SlidersHorizontal}
+                triggerLabel="Hiển thị"
+                labelBreakpoint="md"
+                ariaLabel="Mở vòng chọn chế độ đọc (định dạng, mã nguồn, mục lục, Zen)"
+                triggerVariant="outline"
+                triggerSize="sm"
+                triggerClassName="h-8 px-2.5"
+              />
             </div>
           )}
 
-          {!isCommentsVisible && tocItems.length > 0 && !viewSource && (
-            <button
-              type="button"
-              onClick={() => setShowToc((v) => !v)}
-              aria-pressed={showToc}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
-                showToc
-                  ? "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] border-[var(--animal-primary)]/40"
-                  : "border-[var(--animal-border-subtle)] bg-card text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)]",
-              )}
-            >
-              <ListTree className="h-3.5 w-3.5" />
-              <span>Mục lục</span>
-            </button>
-          )}
+          {/* Desktop: direct quick controls */}
+          <div className="hidden lg:flex flex-nowrap items-center gap-1.5">
+            {noteFormat !== "plain" && (
+              <div className="inline-flex rounded-full border border-[var(--animal-border-subtle)] bg-card p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewSource(false)}
+                  aria-pressed={!viewSource}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                    !viewSource
+                      ? "bg-[var(--animal-primary)] text-white"
+                      : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
+                  )}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Định dạng</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewSource(true)}
+                  aria-pressed={viewSource}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                    viewSource
+                      ? "bg-[var(--animal-primary)] text-white"
+                      : "text-[var(--animal-text-body)] hover:text-[var(--animal-text)]",
+                  )}
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>Mã nguồn</span>
+                </button>
+              </div>
+            )}
 
-          {Boolean(note.content) && (
-            <button
-              type="button"
-              onClick={() => setIsZenMode(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
-            >
-              <Focus className="h-3.5 w-3.5" />
-              <span>Đọc tập trung</span>
-            </button>
-          )}
+            {!isCommentsVisible && tocItems.length > 0 && !viewSource && (
+              <button
+                type="button"
+                onClick={() => setShowToc((v) => !v)}
+                aria-pressed={showToc}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
+                  showToc
+                    ? "bg-[var(--animal-primary-bg)] text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] border-[var(--animal-primary)]/40"
+                    : "border-[var(--animal-border-subtle)] bg-card text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)]",
+                )}
+              >
+                <ListTree className="h-3.5 w-3.5" />
+                <span>Mục lục</span>
+              </button>
+            )}
 
-          {!isCommentsVisible && (
-            <button
-              type="button"
-              onClick={() => setWideMode((v) => !v)}
-              aria-pressed={wideMode}
-              title={wideMode ? "Thu gọn khung đọc" : "Mở rộng khung đọc"}
-              className="hidden md:inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
-            >
-              {wideMode ? (
-                <>
-                  <Minimize2 className="h-3.5 w-3.5" />
-                  <span>Vừa mắt</span>
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="h-3.5 w-3.5" />
-                  <span>Mở rộng</span>
-                </>
-              )}
-            </button>
-          )}
+            {Boolean(note.content) && (
+              <button
+                type="button"
+                onClick={() => setIsZenMode(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
+              >
+                <Focus className="h-3.5 w-3.5" />
+                <span>Đọc tập trung</span>
+              </button>
+            )}
+
+            {!isCommentsVisible && (
+              <button
+                type="button"
+                onClick={() => setWideMode((v) => !v)}
+                aria-pressed={wideMode}
+                title={wideMode ? "Thu gọn khung đọc" : "Mở rộng khung đọc"}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--animal-border-subtle)] bg-card px-3 py-1 text-xs font-bold text-[var(--animal-text-body)] hover:border-[var(--animal-border-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]"
+              >
+                {wideMode ? (
+                  <>
+                    <Minimize2 className="h-3.5 w-3.5" />
+                    <span>Vừa mắt</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-3.5 w-3.5" />
+                    <span>Mở rộng</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

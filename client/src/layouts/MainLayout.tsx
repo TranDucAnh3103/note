@@ -80,17 +80,17 @@ export default function MainLayout({ children }: MainLayoutProps) {
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--animal-border-subtle)] bg-[var(--animal-warning)]/15 px-4 py-2 text-xs font-bold text-[var(--animal-text)]"
+            className="flex flex-nowrap items-center justify-between gap-2 border-b border-[var(--animal-border-subtle)] bg-[var(--animal-warning)]/15 px-3 sm:px-4 py-2 text-xs font-bold text-[var(--animal-text)]"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-nowrap items-center gap-2 min-w-0">
               <WifiOff className="h-4 w-4 text-[var(--animal-warning)] shrink-0" />
-              <span>
+              <span className="truncate">
                 {!isOnline
-                  ? "Đang ở chế độ ngoại tuyến (Offline) — thay đổi sẽ được xếp hàng đồng bộ khi có mạng."
+                  ? "Đang ngoại tuyến (Offline) — thay đổi sẽ tự đồng bộ khi có mạng."
                   : `Có ${pendingCount} thay đổi ngoại tuyến đang chờ đồng bộ.`}
               </span>
               {pendingCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-card border border-[var(--animal-border-subtle)] tabular-nums">
+                <span className="hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-full bg-card border border-[var(--animal-border-subtle)] tabular-nums">
                   {pendingCount} chờ gửi
                 </span>
               )}
@@ -100,7 +100,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
                 type="button"
                 onClick={() => syncNow()}
                 disabled={isSyncing}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--animal-primary)] px-3 py-1 text-white font-bold hover:opacity-90 disabled:opacity-60"
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-[var(--animal-primary)] px-3 py-1 text-white font-bold hover:opacity-90 disabled:opacity-60"
               >
                 <RefreshCw
                   className={isSyncing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}

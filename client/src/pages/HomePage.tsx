@@ -6,7 +6,7 @@ import {
   TrendingUp,
   Plus,
   ArrowRight,
-  Sparkles,
+  BookOpen,
   LogIn,
   ShieldCheck,
   Smartphone,
@@ -73,30 +73,30 @@ export default function HomePage() {
   ];
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto animate-animal-fade-in">
+    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto animate-animal-fade-in motion-reduce:animate-none">
       {/* Welcome section */}
       {(settings.showWelcome || !isAuthenticated) && (
-        <section className="rounded-[24px] border-2 border-[var(--animal-border-subtle)] bg-card p-6 md:p-8">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--animal-primary-bg)] px-3 py-1 text-xs font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] mb-3">
-            <Sparkles className="h-3.5 w-3.5" />
+        <section className="rounded-[22px] sm:rounded-[24px] border-2 border-[var(--animal-border-subtle)] bg-card p-4 sm:p-6 md:p-8">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--animal-primary-bg)] px-3 py-1 text-xs font-bold text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)] mb-2.5 sm:mb-3">
+            <BookOpen className="h-3.5 w-3.5" />
             <span>Không gian ghi chú ấm áp</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-[var(--animal-text)] mb-2">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-[var(--animal-text)] mb-1.5 sm:mb-2">
             {settings.appName}
           </h1>
-          <p className="text-sm sm:text-base text-[var(--animal-text-body)] mb-5 max-w-xl leading-relaxed">
+          <p className="text-sm sm:text-base text-[var(--animal-text-body)] mb-4 sm:mb-5 max-w-xl leading-relaxed line-clamp-2 sm:line-clamp-none">
             {settings.welcomeMessage}
           </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={() => openCreateModal()} className="gap-2">
-              <Plus className="h-4 w-4" />
-              {t("note.create")}
+          <div className="flex flex-nowrap items-center gap-2 sm:gap-3">
+            <Button onClick={() => openCreateModal()} className="gap-1.5 sm:gap-2 px-4 sm:px-5">
+              <Plus className="h-4 w-4 shrink-0" />
+              <span className="truncate">{t("note.create")}</span>
             </Button>
             {!isAuthenticated && (
-              <Link to="/login">
-                <Button variant="outline" className="gap-2">
-                  <LogIn className="h-4 w-4" />
-                  Đăng nhập / Đăng ký
+              <Link to="/login" className="shrink-0">
+                <Button variant="outline" className="gap-1.5 sm:gap-2 px-3.5 sm:px-5">
+                  <LogIn className="h-4 w-4 shrink-0" />
+                  <span>Đăng nhập</span>
                 </Button>
               </Link>
             )}
@@ -139,7 +139,7 @@ export default function HomePage() {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
+            <div className="flex flex-nowrap items-center gap-2 shrink-0">
               <Link to="/register">
                 <Button variant="outline" size="sm">
                   Tạo tài khoản
@@ -158,21 +158,21 @@ export default function HomePage() {
         <>
 
       {/* Stats */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <section className="grid grid-cols-3 gap-2.5 sm:gap-4">
         {stats.map((stat) => (
-          <Card key={stat.label} className="p-4 sm:p-5">
-            <div className="flex items-center gap-3.5">
+          <Card key={stat.label} className="p-3 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3.5">
               <div
-                className="p-3 rounded-[16px] text-white shrink-0"
+                className="w-9 h-9 sm:w-auto sm:h-auto p-2 sm:p-3 rounded-[12px] sm:rounded-[16px] text-white shrink-0 inline-flex items-center justify-center self-start sm:self-auto"
                 style={{ backgroundColor: stat.bg }}
               >
-                <stat.icon className="h-5 w-5" />
+                <stat.icon className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-2xl font-black text-[var(--animal-text)] leading-none tabular-nums">
+                <p className="text-lg sm:text-2xl font-black text-[var(--animal-text)] leading-none tabular-nums">
                   {stat.value}
                 </p>
-                <p className="text-sm font-semibold text-[var(--animal-text-muted)] mt-1 truncate">
+                <p className="text-[11px] sm:text-sm font-semibold text-[var(--animal-text-muted)] mt-1 truncate">
                   {stat.label}
                 </p>
               </div>

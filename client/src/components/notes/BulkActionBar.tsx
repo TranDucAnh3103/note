@@ -4,10 +4,11 @@ import {
   CheckSquare,
   FolderInput,
   Hash,
+  Layers,
   Trash2,
   X,
 } from "lucide-react";
-import { Button, Input, Select } from "@/components/ui";
+import { Button, DonutMenu, Input, Select, type DonutMenuItem } from "@/components/ui";
 import {
   useBulkArchiveNotes,
   useBulkDeleteNotes,
@@ -85,11 +86,60 @@ export default function BulkActionBar({
     onClearSelection();
   };
 
+  const donutItems: DonutMenuItem[] = [
+    {
+      id: "move",
+      label: "Chuyển thư mục",
+      shortLabel: "Thư mục",
+      icon: FolderInput,
+      active: showMovePicker,
+      onSelect: () => {
+        setShowMovePicker((v) => !v);
+        setShowTagInput(false);
+      },
+    },
+    {
+      id: "tag",
+      label: "Gắn thẻ hàng loạt",
+      shortLabel: "Gắn thẻ",
+      icon: Hash,
+      active: showTagInput,
+      onSelect: () => {
+        setShowTagInput((v) => !v);
+        setShowMovePicker(false);
+      },
+    },
+    {
+      id: "archive",
+      label: isArchivedView ? "Bỏ lưu trữ" : "Lưu trữ ghi chú",
+      shortLabel: isArchivedView ? "Bỏ lưu trữ" : "Lưu trữ",
+      icon: Archive,
+      disabled: bulkArchive.isPending,
+      onSelect: handleArchive,
+    },
+    {
+      id: "select-all",
+      label: allSelected ? "Bỏ chọn trang" : "Chọn cả trang",
+      shortLabel: allSelected ? "Bỏ chọn" : "Chọn hết",
+      icon: CheckSquare,
+      onSelect: allSelected ? onClearSelection : onSelectAll,
+    },
+    {
+      id: "delete",
+      label: "Chuyển vào thùng rác",
+      shortLabel: "Xóa",
+      icon: Trash2,
+      destructive: true,
+      disabled: bulkDelete.isPending,
+      onSelect: handleDelete,
+    },
+  ];
+
   return (
-    <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 mx-auto max-w-4xl rounded-[22px] border-2 border-[var(--animal-primary)]/60 bg-card px-4 py-3 shadow-[var(--animal-shadow-lg)] space-y-2.5 animate-animal-fade-up motion-reduce:animate-none">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--animal-primary)] px-3 py-1 text-xs font-extrabold text-white tabular-nums">
+    <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 mx-auto max-w-4xl rounded-[22px] border-2 border-[var(--animal-primary)]/60 bg-card px-3.5 sm:px-4 py-2.5 sm:py-3 shadow-[var(--animal-shadow-lg)] space-y-2.5 animate-animal-fade-up motion-reduce:animate-none">
+      <div className="flex flex-nowrap items-center justify-between gap-2">
+        <div className="flex flex-nowrap items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--animal-primary)] px-3 py-1 text-xs font-extrabold text-white whitespace-nowrap shrink-0 tabular-nums">
             {selectedIds.length} đã chọn
           </span>
           <Button
@@ -97,65 +147,83 @@ export default function BulkActionBar({
             variant="ghost"
             size="sm"
             onClick={allSelected ? onClearSelection : onSelectAll}
-            className="gap-1 h-8 text-xs"
+            className="hidden sm:inline-flex gap-1 h-8 text-xs whitespace-nowrap"
           >
             <CheckSquare className="h-3.5 w-3.5" />
             <span>{allSelected ? "Bỏ chọn trang" : "Chọn cả trang"}</span>
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowMovePicker((v) => !v);
-              setShowTagInput(false);
-            }}
-            className="gap-1 h-8 text-xs"
-          >
-            <FolderInput className="h-3.5 w-3.5" />
-            <span>Thư mục</span>
-          </Button>
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+          {/* Mobile: single Donut trigger */}
+          <div className="sm:hidden">
+            <DonutMenu
+              items={donutItems}
+              title="Thao tác"
+              triggerIcon={Layers}
+              triggerLabel="Thao tác"
+              labelBreakpoint="always"
+              ariaLabel="Mở vòng thao tác hàng loạt"
+              triggerVariant="default"
+              triggerSize="sm"
+              triggerClassName="px-3"
+            />
+          </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowTagInput((v) => !v);
-              setShowMovePicker(false);
-            }}
-            className="gap-1 h-8 text-xs"
-          >
-            <Hash className="h-3.5 w-3.5" />
-            <span>Gắn thẻ</span>
-          </Button>
+          {/* Desktop/Tablet: direct buttons */}
+          <div className="hidden sm:flex flex-nowrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowMovePicker((v) => !v);
+                setShowTagInput(false);
+              }}
+              className="gap-1 h-8 text-xs"
+            >
+              <FolderInput className="h-3.5 w-3.5" />
+              <span>Thư mục</span>
+            </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleArchive}
-            disabled={bulkArchive.isPending}
-            className="gap-1 h-8 text-xs"
-          >
-            <Archive className="h-3.5 w-3.5" />
-            <span>{isArchivedView ? "Bỏ lưu trữ" : "Lưu trữ"}</span>
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowTagInput((v) => !v);
+                setShowMovePicker(false);
+              }}
+              className="gap-1 h-8 text-xs"
+            >
+              <Hash className="h-3.5 w-3.5" />
+              <span>Gắn thẻ</span>
+            </Button>
 
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={handleDelete}
-            disabled={bulkDelete.isPending}
-            className="gap-1 h-8 text-xs"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Xóa</span>
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleArchive}
+              disabled={bulkArchive.isPending}
+              className="gap-1 h-8 text-xs"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>{isArchivedView ? "Bỏ lưu trữ" : "Lưu trữ"}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={handleDelete}
+              disabled={bulkDelete.isPending}
+              className="gap-1 h-8 text-xs"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Xóa</span>
+            </Button>
+          </div>
 
           <Button
             type="button"
@@ -170,12 +238,12 @@ export default function BulkActionBar({
       </div>
 
       {showMovePicker && (
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--animal-border-subtle)]">
+        <div className="flex flex-nowrap items-center gap-2 pt-2 border-t border-[var(--animal-border-subtle)]">
           <Select
             aria-label="Chọn thư mục đích"
             value={targetFolderId}
             onChange={(e) => setTargetFolderId(e.target.value)}
-            wrapperClassName="flex-1 min-w-[180px]"
+            wrapperClassName="flex-1 min-w-0"
           >
             <option value="">Không có thư mục</option>
             {folders?.map((f) => (
@@ -189,8 +257,9 @@ export default function BulkActionBar({
             size="sm"
             onClick={handleMove}
             disabled={moveNotes.isPending}
+            className="shrink-0 whitespace-nowrap"
           >
-            Chuyển vào đây
+            Chuyển
           </Button>
         </div>
       )}
@@ -198,21 +267,22 @@ export default function BulkActionBar({
       {showTagInput && (
         <form
           onSubmit={handleTag}
-          className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--animal-border-subtle)]"
+          className="flex flex-nowrap items-center gap-2 pt-2 border-t border-[var(--animal-border-subtle)]"
         >
           <Input
             value={tagValue}
             onChange={(e) => setTagValue(e.target.value)}
-            placeholder="Nhập các thẻ (cách nhau bằng dấu phẩy)..."
+            placeholder="Nhập các thẻ (cách nhau dấu phẩy)..."
             aria-label="Nhập thẻ cần gắn hàng loạt"
-            className="flex-1 min-w-[200px]"
+            className="flex-1 min-w-0"
           />
           <Button
             type="submit"
             size="sm"
             disabled={bulkTag.isPending || !tagValue.trim()}
+            className="shrink-0 whitespace-nowrap"
           >
-            Áp dụng thẻ
+            Áp dụng
           </Button>
         </form>
       )}

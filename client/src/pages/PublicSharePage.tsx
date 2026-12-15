@@ -296,17 +296,17 @@ export default function PublicSharePage() {
             </span>
           </Link>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Badge variant="secondary" className="gap-1 text-xs">
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <Badge variant="secondary" className="gap-1 text-xs whitespace-nowrap">
               {canComment ? (
                 <>
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>Xem &amp; Đánh giá</span>
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Xem &amp; Đánh giá</span>
                 </>
               ) : (
                 <>
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>Chỉ xem</span>
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Chỉ xem</span>
                 </>
               )}
             </Badge>
@@ -316,12 +316,13 @@ export default function PublicSharePage() {
                 type="button"
                 variant={isPinMode ? "default" : "outline"}
                 size="sm"
+                aria-label={isPinMode ? "Đang ghim vị trí" : "Ghim vị trí góp ý"}
                 onClick={() => setIsPinMode((v) => !v)}
                 aria-pressed={isPinMode}
-                className="gap-1.5 h-8 text-xs"
+                className="gap-1.5 h-8 px-2.5 sm:px-3 text-xs whitespace-nowrap"
               >
-                <MapPin className="h-3.5 w-3.5" />
-                <span>{isPinMode ? "Đang ghim..." : "Ghim vị trí"}</span>
+                <MapPin className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">{isPinMode ? "Đang ghim..." : "Ghim vị trí"}</span>
               </Button>
             )}
 

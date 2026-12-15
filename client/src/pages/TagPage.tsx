@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Tag, Trash2, Edit, AlertTriangle, CheckSquare } from "lucide-react";
+import { Tag, Trash2, Edit, AlertTriangle, CheckSquare, SlidersHorizontal } from "lucide-react";
 import {
   useNotes,
   useTags,
@@ -13,9 +13,10 @@ import { useSettingsStore } from "@/store/settingsStore";
 import {
   NoteGrid,
   ViewModeSwitcher,
+  SortDonutMenu,
   BulkActionBar,
 } from "@/components/notes";
-import { Button, Input, Label, Pagination } from "@/components/ui";
+import { Button, DonutMenu, Input, Label, Pagination, type DonutMenuItem } from "@/components/ui";
 import {
   Dialog,
   DialogContent,
@@ -89,62 +90,69 @@ export default function TagPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)] shrink-0">
-            <Tag className="h-6 w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
+      <div className="flex flex-nowrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex flex-nowrap items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 sm:p-2.5 rounded-[16px] bg-[var(--animal-primary-bg)] shrink-0">
+            <Tag className="h-5 w-5 sm:h-6 sm:w-6 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
               #{tag}
             </h1>
-            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)]">
+            <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] truncate tabular-nums">
               {total} {t("notes.count")}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            variant={selectionMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => {
-              setSelectionMode((prev) => !prev);
-              setSelectedIds([]);
-            }}
-            className="gap-1.5"
-            aria-pressed={selectionMode}
-          >
-            <CheckSquare className="h-4 w-4" />
-            <span className="hidden sm:inline">Chọn nhiều</span>
-          </Button>
+        <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
           <ViewModeSwitcher
             value={settings.viewMode}
             onChange={(mode) => updateSettings({ viewMode: mode })}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label="Đổi tên thẻ"
-            onClick={() => {
-              setNewTagName(tag);
-              setShowRenameDialog(true);
-            }}
-            className="gap-1.5"
-          >
-            <Edit className="h-4 w-4" />
-            <span className="hidden sm:inline">Đổi tên</span>
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            aria-label="Xóa thẻ"
-            onClick={() => setShowDeleteDialog(true)}
-            className="gap-1.5"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span className="hidden sm:inline">Xóa thẻ</span>
-          </Button>
+          <SortDonutMenu />
+          <DonutMenu
+            items={
+              [
+                {
+                  id: "select-many",
+                  label: selectionMode ? "Tắt chọn nhiều" : "Chọn nhiều ghi chú",
+                  shortLabel: selectionMode ? "Tắt chọn" : "Chọn nhiều",
+                  icon: CheckSquare,
+                  active: selectionMode,
+                  onSelect: () => {
+                    setSelectionMode((prev) => !prev);
+                    setSelectedIds([]);
+                  },
+                },
+                {
+                  id: "rename-tag",
+                  label: "Đổi tên thẻ",
+                  shortLabel: "Đổi tên",
+                  icon: Edit,
+                  onSelect: () => {
+                    setNewTagName(tag);
+                    setShowRenameDialog(true);
+                  },
+                },
+                {
+                  id: "delete-tag",
+                  label: "Xóa thẻ",
+                  shortLabel: "Xóa thẻ",
+                  icon: Trash2,
+                  destructive: true,
+                  onSelect: () => setShowDeleteDialog(true),
+                },
+              ] satisfies DonutMenuItem[]
+            }
+            title="Thao tác thẻ"
+            triggerIcon={SlidersHorizontal}
+            triggerLabel="Thao tác"
+            ariaLabel="Mở vòng thao tác thẻ (chọn nhiều, đổi tên, xóa)"
+            triggerVariant={selectionMode ? "default" : "outline"}
+            triggerSize="sm"
+            triggerClassName="px-2.5 sm:px-3"
+          />
         </div>
       </div>
 

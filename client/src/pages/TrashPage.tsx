@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Code2,
   FileText,
+  SlidersHorizontal,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -32,9 +33,11 @@ import {
   Button,
   Badge,
   Card,
+  DonutMenu,
   EmptyState,
   Pagination,
   Skeleton,
+  type DonutMenuItem,
 } from "@/components/ui";
 import {
   Dialog,
@@ -383,26 +386,76 @@ export default function TrashPage() {
     }
   };
 
+  const trashDonutItems: DonutMenuItem[] = [
+    {
+      id: "undo",
+      label: `${t("trash.undo")} (${undoStack.length})`,
+      shortLabel: t("trash.undo"),
+      icon: Undo2,
+      disabled: undoStack.length === 0 || isHistoryBusy,
+      onSelect: handleUndo,
+    },
+    {
+      id: "redo",
+      label: `${t("trash.redo")} (${redoStack.length})`,
+      shortLabel: t("trash.redo"),
+      icon: Redo2,
+      disabled: redoStack.length === 0 || isHistoryBusy,
+      onSelect: handleRedo,
+    },
+    {
+      id: "select-all",
+      label: allVisibleSelected ? "Bỏ chọn trang" : "Chọn trang này",
+      shortLabel: allVisibleSelected ? "Bỏ chọn" : "Chọn trang",
+      icon: CheckSquare,
+      disabled: notes.length === 0,
+      onSelect: toggleSelectAll,
+    },
+    {
+      id: "empty-trash",
+      label: t("settings.empty_trash"),
+      shortLabel: "Dọn sạch",
+      icon: Trash2,
+      destructive: true,
+      disabled: total === 0 || emptyTrash.isPending,
+      onSelect: () => setShowEmptyConfirm(true),
+    },
+  ];
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto animate-animal-fade-in">
+    <div className="space-y-4 sm:space-y-6 max-w-7xl mx-auto animate-animal-fade-in motion-reduce:animate-none">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="p-2.5 rounded-[16px] bg-[var(--animal-error)]/15 shrink-0">
-            <Trash2 className="h-6 w-6 text-[var(--animal-error)]" />
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 sm:p-2.5 rounded-[16px] bg-[var(--animal-error)]/15 shrink-0">
+            <Trash2 className="h-5 w-5 sm:h-6 sm:w-6 text-[var(--animal-error)]" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--animal-text)]">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-[var(--animal-text)] truncate">
               {t("trash.title")}
             </h1>
             <p className="text-xs sm:text-sm font-medium text-[var(--animal-text-muted)] tabular-nums">
-              {total} {t("notes.count")} • Tự động xóa sau {retentionDays} ngày
+              {total} {t("notes.count")} • {retentionDays} ngày tự xóa
             </p>
           </div>
         </div>
 
-        {/* Undo / Redo / Empty Trash Controls */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Mobile: compact Donut menu */}
+        <div className="sm:hidden shrink-0">
+          <DonutMenu
+            items={trashDonutItems}
+            title="Thùng rác"
+            triggerIcon={SlidersHorizontal}
+            triggerLabel="Thao tác"
+            ariaLabel="Thao tác thùng rác (hoàn tác, làm lại, chọn tất cả, dọn sạch)"
+            triggerVariant="outline"
+            triggerSize="sm"
+            triggerClassName="px-2.5"
+          />
+        </div>
+
+        {/* Desktop: Undo / Redo / Empty Trash Controls */}
+        <div className="hidden sm:flex flex-nowrap items-center gap-2 shrink-0">
           <Button
             variant="outline"
             size="sm"
@@ -460,20 +513,20 @@ export default function TrashPage() {
         </div>
 
         {notes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               variant="ghost"
               size="sm"
               onClick={toggleSelectAll}
-              className="gap-1.5 h-8"
+              className="gap-1.5 h-8 whitespace-nowrap px-2.5"
             >
               {allVisibleSelected ? (
-                <CheckSquare className="h-4 w-4 text-[var(--animal-primary)]" />
+                <CheckSquare className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
               ) : (
-                <Square className="h-4 w-4" />
+                <Square className="h-4 w-4 shrink-0" />
               )}
               <span>
-                {allVisibleSelected ? "Bỏ chọn tất cả" : "Chọn trang này"}
+                {allVisibleSelected ? "Bỏ chọn" : "Chọn trang"}
               </span>
             </Button>
 
@@ -484,9 +537,9 @@ export default function TrashPage() {
                   size="sm"
                   onClick={handleBulkRestore}
                   disabled={bulkRestoreNotes.isPending}
-                  className="gap-1.5 h-8"
+                  className="gap-1.5 h-8 whitespace-nowrap px-2.5"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                   <span className="tabular-nums">
                     Khôi phục ({selectedIds.length})
                   </span>
@@ -496,11 +549,11 @@ export default function TrashPage() {
                   size="sm"
                   onClick={() => setShowBulkDeleteConfirm(true)}
                   disabled={permanentDeleteBulk.isPending}
-                  className="gap-1.5 h-8"
+                  className="gap-1.5 h-8 whitespace-nowrap px-2.5"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
                   <span className="tabular-nums">
-                    Xóa hẳn ({selectedIds.length})
+                    Xóa ({selectedIds.length})
                   </span>
                 </Button>
               </>
