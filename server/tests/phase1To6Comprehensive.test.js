@@ -213,3 +213,37 @@ test('Đợt 6: zipBuilder produces valid PKZIP archive with UTF-8 filenames and
   assert.equal(uncompSize, Buffer.byteLength(sampleText, 'utf8'));
   assert.equal(expectedCrc, crc32(Buffer.from(sampleText, 'utf8')));
 });
+
+
+test('startup migration replaces the legacy notes text index and skips it on later boots', async () => {
+  const { migrateNoteTextIndex } = require('../src/migrate-note-text-index');
+  const legacy = {
+    name: 'title_text_content_text_tags_text',
+    weights: { title: 1, content: 1, tags: 1 },
+    default_language: 'english',
+    language_override: 'language',
+    textIndexVersion: 3,
+  };
+  const calls = [];
+  let current = legacy;
+  const db = {
+    collection(name) {
+      assert.equal(name, 'notes');
+      return {
+        indexes: async () => [current],
+        dropIndex: async (name) => calls.push(['drop', name]),
+        createIndex: async (keys, options) => {
+          calls.push(['create', keys, options.name, options.language_override]);
+          current = { ...legacy, ...options };
+        },
+      };
+    },
+  };
+
+  await migrateNoteTextIndex(db);
+  await migrateNoteTextIndex(db);
+  assert.deepEqual(calls, [
+    ['drop', legacy.name],
+    ['create', { title: 'text', content: 'text', tags: 'text' }, 'notes_fulltext', 'textSearchLanguage'],
+  ]);
+});

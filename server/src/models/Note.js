@@ -85,7 +85,11 @@ const noteSchema = new mongoose.Schema(
 );
 
 // Create text index for full-text search
-noteSchema.index({ title: 'text', content: 'text', tags: 'text' });
+// Keep the note's code language separate from MongoDB's text search language.
+noteSchema.index(
+  { title: 'text', content: 'text', tags: 'text' },
+  { name: 'notes_fulltext', language_override: 'textSearchLanguage' }
+);
 
 // Compound indexes for common queries
 noteSchema.index({ folderId: 1, createdAt: -1 });
