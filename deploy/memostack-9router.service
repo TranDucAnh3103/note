@@ -1,0 +1,13 @@
+[Unit]
+Description=Forward MemoStack's Unix socket to local 9Router
+After=9router.service
+Requires=9router.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:20128
+DynamicUser=yes
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_INET

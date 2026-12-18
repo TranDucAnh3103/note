@@ -123,3 +123,44 @@ test('shareService pure helpers generate tokens, clamp anchors, verify passcodes
   assert.equal(verifyShareAccessToken(access, tokenA), true);
   assert.equal(verifyShareAccessToken(access, tokenB), false);
 });
+
+
+test('only the server-managed 9Router provider uses the configured Unix socket', async (t) => {
+  const http = require('node:http');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { randomUUID } = require('node:crypto');
+  const Router = require('../src/ai/provider/NineRouterProvider');
+  const name = 'memo-router-' + randomUUID();
+  const socket = process.platform === 'win32'
+    ? path.join(String.raw`\\.\pipe`, name)
+    : path.join(os.tmpdir(), name + '.sock');
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push([req.url, req.headers.authorization]);
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/v1/models') {
+      res.end(JSON.stringify({ data: [{ id: 'local-smart' }] }));
+    } else {
+      res.end(JSON.stringify({ choices: [{ message: { content: 'Ready' } }] }));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socket, resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const router = new Router();
+  router.defaultSocketPath = socket;
+  router.defaultBaseUrl = 'http://localhost:20128/v1';
+  router.defaultApiKey = 'unit-test-key';
+  router.defaultModel = 'local-smart';
+
+  assert.deepEqual((await router.listModels()).models, ['local-smart']);
+  assert.equal(await router.generateText('Ping'), 'Ready');
+  assert.equal(router.resolveConfig({ provider: '9router-local' }).socketPath, '');
+  assert.deepEqual(requests, [
+    ['/v1/models', 'Bearer unit-test-key'],
+    ['/v1/chat/completions', 'Bearer unit-test-key'],
+  ]);
+});

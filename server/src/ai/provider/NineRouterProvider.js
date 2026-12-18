@@ -1,3 +1,4 @@
+const axios = require('axios');
 const AIProviderInterface = require('./AIProviderInterface');
 const config = require('../../config');
 
@@ -105,6 +106,7 @@ class NineRouterProvider extends AIProviderInterface {
     super();
     this.defaultBaseUrl = config.ai.nineRouterBaseUrl;
     this.defaultApiKey = config.ai.nineRouterApiKey;
+    this.defaultSocketPath = config.ai.nineRouterSocketPath;
     this.defaultModel = config.ai.nineRouterModel;
     this.defaultFastModel = config.ai.nineRouterFastModel;
   }
@@ -166,10 +168,33 @@ class NineRouterProvider extends AIProviderInterface {
       baseUrl,
       apiKey,
       model,
+      socketPath: provider === 'default' ? this.defaultSocketPath : '',
     };
   }
 
-  async _fetchWithTimeout(url, fetchOptions, timeoutMs = 45000) {
+  async _fetchWithTimeout(url, fetchOptions, timeoutMs = 45000, socketPath = '') {
+    if (socketPath) {
+      const response = await axios({
+        url,
+        socketPath,
+        method: fetchOptions.method,
+        headers: fetchOptions.headers,
+        data: fetchOptions.body,
+        responseType: 'text',
+        transformResponse: [(body) => body],
+        maxRedirects: 0,
+        proxy: false,
+        signal: AbortSignal.timeout(timeoutMs),
+        validateStatus: () => true,
+      });
+      return {
+        ok: response.status >= 200 && response.status < 300,
+        status: response.status,
+        statusText: response.statusText,
+        text: async () => response.data,
+        json: async () => JSON.parse(response.data),
+      };
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -182,7 +207,7 @@ class NineRouterProvider extends AIProviderInterface {
     }
   }
 
-  async _postChatCompletions(baseUrl, apiKey, payload, timeoutMs = 45000) {
+  async _postChatCompletions({ baseUrl, apiKey, socketPath }, payload, timeoutMs = 45000) {
     const headers = {
       'Content-Type': 'application/json',
     };
@@ -198,7 +223,8 @@ class NineRouterProvider extends AIProviderInterface {
           headers,
           body: JSON.stringify(bodyPayload),
         },
-        timeoutMs
+        timeoutMs,
+        socketPath
       );
 
     let response = await attempt(payload);
@@ -261,8 +287,7 @@ class NineRouterProvider extends AIProviderInterface {
     }
 
     const data = await this._postChatCompletions(
-      resolved.baseUrl,
-      resolved.apiKey,
+      resolved,
       payload,
       options.timeoutMs || 45000
     );
@@ -312,7 +337,8 @@ class NineRouterProvider extends AIProviderInterface {
         method: 'GET',
         headers,
       },
-      10000
+      10000,
+      resolved.socketPath
     );
 
     if (!response.ok) {
