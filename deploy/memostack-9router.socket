@@ -1,0 +1,13 @@
+[Unit]
+Description=Private Unix socket for MemoStack to reach 9Router
+
+[Socket]
+ListenStream=/run/memostack-9router/router.sock
+DirectoryMode=0755
+SocketMode=0600
+# Match the Node user in server/dockerfile without creating a host account.
+ExecStartPost=/usr/bin/chown +1001 /run/memostack-9router/router.sock
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

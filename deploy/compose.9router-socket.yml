@@ -1,0 +1,7 @@
+# Use as docker-compose.override.yml after enabling memostack-9router.socket on the host.
+services:
+  backend:
+    environment:
+      NINEROUTER_SOCKET_PATH: /run/memostack-9router/router.sock
+    volumes:
+      - /run/memostack-9router:/run/memostack-9router:ro

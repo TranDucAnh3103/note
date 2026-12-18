@@ -21,6 +21,7 @@ module.exports = {
       process.env.NINEROUTER_BASE_URL ||
       process.env.GROK_BASE_URL ||
       'http://host.docker.internal:20128/v1',
+    nineRouterSocketPath: process.env.NINEROUTER_SOCKET_PATH || '',
     nineRouterApiKey:
       process.env.NINEROUTER_API_KEY ||
       process.env.GROK_API_KEY ||
