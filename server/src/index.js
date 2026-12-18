@@ -11,15 +11,11 @@ const morgan = require('morgan');
 const compression = require('compression');
 
 const connectDB = require('./config/db');
+const { prepareNoteTextIndex } = require('./migrate-note-text-index');
 const { initDb } = require('./config/supabase');
 const config = require('./config');
 const routes = require('./routes');
 const { errorHandler, limiter, sanitize } = require('./middlewares');
-
-// Connect to MongoDB
-connectDB();
-// Connect to Supabase
-initDb();
 
 const app = express();
 
@@ -110,13 +106,23 @@ app.use(errorHandler);
 
 // Start server
 const PORT = config.port;
-app.listen(PORT, () => {
-  console.log(`
+async function start() {
+  await prepareNoteTextIndex(config.mongoUri);
+  await connectDB();
+  initDb();
+  app.listen(PORT, () => {
+    console.log(`
 🚀 Server running in ${config.nodeEnv} mode
 📍 Port: ${PORT}
 📁 API: http://localhost:${PORT}/api
 ❤️  Health: http://localhost:${PORT}/api/health
-  `);
+    `);
+  });
+}
+
+start().catch((error) => {
+  console.error('MemoStack startup failed:', error.message);
+  process.exitCode = 1;
 });
 
 // Handle unhandled promise rejections
