@@ -239,6 +239,16 @@ export interface AiChatActionChip {
   summary: string;
 }
 
+export interface AiChatProposal {
+  id: string;
+  actions: {
+    tool: "create_note" | "update_note" | "delete_note" | "create_folder";
+    title: string;
+    fields: Record<string, string | number | boolean | string[] | null>;
+    folderName?: string | null;
+  }[];
+}
+
 // Phase 4: Public Sharing & Anchored Comments types
 export type SharePermission = "view" | "comment";
 export type CommentAnchorType = "note" | "text-quote" | "pin";

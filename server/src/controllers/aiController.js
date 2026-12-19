@@ -1,4 +1,5 @@
 const NoteAgent = require('../ai/agent/NoteAgent');
+const { resolveProposal } = require('../ai/tools/chatActions');
 const User = require('../models/User');
 const { asyncHandler } = require('../middlewares');
 const ApiError = require('../utils/ApiError');
@@ -147,12 +148,18 @@ exports.summarizeComments = asyncHandler(async (req, res, next) => {
 });
 
 exports.chat = asyncHandler(async (req, res, next) => {
-  const { query, history } = req.body;
-  if (!query) {
+  const { query, history } = req.body || {};
+  if (typeof query !== 'string' || !query.trim()) {
     return next(new ApiError('Query is required', 400));
   }
   const userAiConfig = await loadUserAiConfig(req.user._id);
   const result = await NoteAgent.chat(req.user._id, query, userAiConfig, history);
+  sendSuccess(res, result);
+});
+
+exports.confirmChatProposal = asyncHandler(async (req, res) => {
+  const { proposalId, confirm } = req.body || {};
+  const result = await resolveProposal(req.user._id, proposalId, confirm);
   sendSuccess(res, result);
 });
 

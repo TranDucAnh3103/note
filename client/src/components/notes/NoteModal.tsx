@@ -675,7 +675,7 @@ export default function NoteModal() {
               triggerIcon={currentFormatMeta.icon}
               triggerLabel={currentFormatMeta.shortLabel}
               labelBreakpoint="sm"
-              ariaLabel={`Định dạng nội dung (${currentFormatMeta.shortLabel}) — nhấn giữ hoặc rê chuột để đổi`}
+              ariaLabel={`Định dạng nội dung (${currentFormatMeta.shortLabel}) — bấm hoặc nhấn giữ để đổi`}
               triggerVariant="outline"
               triggerSize="sm"
               triggerClassName="h-8 px-2 sm:px-2.5"

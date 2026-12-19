@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,12 +78,11 @@ export default function DonutMenu({
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const ringRef = useRef<HTMLDivElement | null>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyboardOpenRef = useRef(false);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const sessionRef = useRef<{
     active: boolean;
-    pointerType: string;
     startX: number;
     startY: number;
     didDrag: boolean;
@@ -91,7 +91,6 @@ export default function DonutMenu({
     suppressNextClick: boolean;
   }>({
     active: false,
-    pointerType: "mouse",
     startX: 0,
     startY: 0,
     didDrag: false,
@@ -122,20 +121,9 @@ export default function DonutMenu({
         : null;
 
   const clearTimers = useCallback(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
-    }
-  }, []);
-
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
     }
   }, []);
 
@@ -184,29 +172,21 @@ export default function DonutMenu({
   }, [outerRadius]);
 
   const openMenu = useCallback(() => {
-    clearCloseTimer();
     const pos = computeCenter();
     setCenterPos(pos);
     setHoveredIndex(null);
     setIsOpen(true);
-  }, [clearCloseTimer, computeCenter]);
-
-  const scheduleClose = useCallback(
-    (delay = 180) => {
-      clearCloseTimer();
-      closeTimerRef.current = setTimeout(() => {
-        if (!sessionRef.current.active) {
-          setIsOpen(false);
-          setHoveredIndex(null);
-        }
-      }, delay);
-    },
-    [clearCloseTimer],
-  );
+  }, [computeCenter]);
 
   useEffect(() => {
     return () => clearTimers();
   }, [clearTimers]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !keyboardOpenRef.current) return;
+    keyboardOpenRef.current = false;
+    ringRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+  }, [isOpen]);
 
   // Reposition on viewport resize/scroll while open
   useEffect(() => {
@@ -252,6 +232,13 @@ export default function DonutMenu({
       }
     };
 
+    const handleCancel = () => {
+      if (!sessionRef.current.active) return;
+      sessionRef.current.active = false;
+      sessionRef.current.suppressNextClick = true;
+      closeMenu();
+    };
+
     const handleUp = () => {
       const s = sessionRef.current;
       if (!s.active) return;
@@ -263,15 +250,13 @@ export default function DonutMenu({
 
       const dragged = s.didDrag;
       const held = s.openedByHold;
-      const wasOpen = s.wasOpenOnDown;
-      const pointerType = s.pointerType;
       const pickedIdx = hoveredIndexRef.current;
 
       s.active = false;
       s.didDrag = false;
       s.openedByHold = false;
 
-      if ((dragged || held) && pickedIdx !== null && items[pickedIdx]) {
+      if (dragged && pickedIdx !== null && items[pickedIdx]) {
         const chosen = items[pickedIdx];
         if (!chosen.disabled) {
           s.suppressNextClick = true;
@@ -292,27 +277,15 @@ export default function DonutMenu({
         return;
       }
 
-      // Quick tap without dragging/holding
-      if (primaryTapAction && !wasOpen) {
-        s.suppressNextClick = true;
-        closeMenu();
-        primaryTapAction();
-        return;
-      }
-
-      if (wasOpen && pointerType !== "mouse") {
-        s.suppressNextClick = true;
-        closeMenu();
-      }
     };
 
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
-    window.addEventListener("pointercancel", handleUp);
+    window.addEventListener("pointercancel", handleCancel);
     return () => {
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
-      window.removeEventListener("pointercancel", handleUp);
+      window.removeEventListener("pointercancel", handleCancel);
     };
   }, [
     isOpen,
@@ -322,7 +295,6 @@ export default function DonutMenu({
     computeCenter,
     openMenu,
     closeMenu,
-    primaryTapAction,
   ]);
 
   // Escape & outside pointer dismissal
@@ -335,32 +307,27 @@ export default function DonutMenu({
         triggerRef.current?.focus();
         return;
       }
-      if (items.length === 0) return;
+      const target = e.target as Node | null;
+      if (!triggerRef.current?.contains(target) && !ringRef.current?.contains(target)) return;
 
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        setHoveredIndex((prev) =>
-          prev === null ? 0 : (prev + 1) % items.length,
-        );
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setHoveredIndex((prev) =>
-          prev === null ? items.length - 1 : (prev - 1 + items.length) % items.length,
-        );
-      } else if (
-        (e.key === "Enter" || e.key === " ") &&
-        hoveredIndexRef.current !== null
-      ) {
-        const chosen = items[hoveredIndexRef.current];
-        if (chosen && !chosen.disabled) {
-          e.preventDefault();
-          closeMenu();
-          chosen.onSelect();
-        }
-      }
+      const buttons = Array.from(
+        ringRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') || [],
+      );
+      if (!buttons.length) return;
+
+      const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const forward = e.key === "ArrowRight" || e.key === "ArrowDown";
+      const backward = e.key === "ArrowLeft" || e.key === "ArrowUp";
+      if (!forward && !backward && e.key !== "Home" && e.key !== "End") return;
+      e.preventDefault();
+      const last = buttons.length - 1;
+      let next = (current + (forward ? 1 : -1) + buttons.length) % buttons.length;
+      if (e.key === "Home" || (forward && current < 0)) next = 0;
+      if (e.key === "End" || (backward && current < 0)) next = last;
+      buttons[next].focus();
     };
 
-    const onOutsidePointer = (e: PointerEvent) => {
+    const onOutsidePointer = (e: Event) => {
       const target = e.target as Node | null;
       if (
         triggerRef.current?.contains(target) ||
@@ -372,12 +339,14 @@ export default function DonutMenu({
     };
 
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("focusin", onOutsidePointer);
     window.addEventListener("pointerdown", onOutsidePointer);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("focusin", onOutsidePointer);
       window.removeEventListener("pointerdown", onOutsidePointer);
     };
-  }, [isOpen, items, closeMenu]);
+  }, [isOpen, closeMenu]);
 
   const handleTriggerPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -389,7 +358,6 @@ export default function DonutMenu({
     const wasOpen = isOpen;
     sessionRef.current = {
       active: true,
-      pointerType: e.pointerType,
       startX: e.clientX,
       startY: e.clientY,
       didDrag: false,
@@ -398,31 +366,26 @@ export default function DonutMenu({
       suppressNextClick: false,
     };
 
-    if (primaryTapAction) {
-      if (e.pointerType !== "mouse") {
-        holdTimerRef.current = setTimeout(() => {
-          sessionRef.current.openedByHold = true;
-          openMenu();
-        }, 250);
-      }
-    } else if (!wasOpen) {
-      openMenu();
+    if (!wasOpen) {
+      holdTimerRef.current = setTimeout(() => {
+        sessionRef.current.openedByHold = true;
+        openMenu();
+      }, 250);
     }
   };
 
   const handleTriggerClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
-    if (sessionRef.current.suppressNextClick) {
+    if (e.detail !== 0 && sessionRef.current.suppressNextClick) {
       sessionRef.current.suppressNextClick = false;
       e.preventDefault();
       return;
     }
 
-    // Keyboard activation (detail === 0)
     if (e.detail === 0) {
-      if (isOpen) {
-        closeMenu();
-      } else {
+      if (isOpen) closeMenu();
+      else {
+        keyboardOpenRef.current = true;
         openMenu();
       }
       return;
@@ -463,16 +426,6 @@ export default function DonutMenu({
             ref={ringRef}
             role="menu"
             aria-label={ariaLabel}
-            onPointerEnter={(e) => {
-              if (e.pointerType === "mouse") {
-                clearCloseTimer();
-              }
-            }}
-            onPointerLeave={(e) => {
-              if (e.pointerType === "mouse" && !sessionRef.current.active) {
-                scheduleClose(180);
-              }
-            }}
             onContextMenu={(e) => e.preventDefault()}
             style={{
               width: `${ringSize}px`,
@@ -548,12 +501,16 @@ export default function DonutMenu({
             </svg>
 
             {/* Center readout showing currently hovered/selected slice label */}
-            <div
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Đóng menu"
+              onClick={() => { closeMenu(); triggerRef.current?.focus(); }}
               style={{
                 width: `${innerRadius * 1.9}px`,
                 height: `${innerRadius * 1.9}px`,
               }}
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center px-1.5 text-center"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center px-1.5 text-center"
             >
               <span
                 className={cn(
@@ -565,7 +522,7 @@ export default function DonutMenu({
               >
                 {highlightedItem?.shortLabel || highlightedItem?.label || title}
               </span>
-            </div>
+            </button>
 
             {/* Slice interactive buttons */}
             {items.map((item, idx) => {
@@ -579,6 +536,8 @@ export default function DonutMenu({
                   key={item.id}
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
+                  onFocus={() => setHoveredIndex(idx)}
                   disabled={item.disabled}
                   title={item.label}
                   aria-label={item.label}
@@ -591,6 +550,7 @@ export default function DonutMenu({
                     e.stopPropagation();
                     if (item.disabled) return;
                     closeMenu();
+                    triggerRef.current?.focus();
                     item.onSelect();
                   }}
                   style={{
@@ -627,17 +587,6 @@ export default function DonutMenu({
   return (
     <div
       className={cn("relative inline-flex items-center", className)}
-      onPointerEnter={(e) => {
-        if (e.pointerType === "mouse" && !disabled) {
-          clearCloseTimer();
-          openMenu();
-        }
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType === "mouse" && !sessionRef.current.active) {
-          scheduleClose(180);
-        }
-      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <button
@@ -647,6 +596,13 @@ export default function DonutMenu({
         aria-label={ariaLabel}
         aria-haspopup="menu"
         aria-expanded={isOpen}
+        onKeyDown={(e) => {
+          if (!isOpen && e.key === "ArrowDown") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.click();
+          }
+        }}
         onPointerDown={handleTriggerPointerDown}
         onClick={handleTriggerClick}
         className={cn(

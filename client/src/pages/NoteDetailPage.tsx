@@ -740,7 +740,7 @@ export default function NoteDetailPage() {
             <Bot className="h-4 w-4" />
             {t("note.ai_summary")}
           </div>
-          <p className="text-sm text-[var(--animal-text-body)] whitespace-pre-wrap leading-relaxed">
+          <p className="text-sm text-[var(--animal-text-body)] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
             {note.summary}
           </p>
         </div>
@@ -748,13 +748,13 @@ export default function NoteDetailPage() {
 
       {/* AI Assist Result Card */}
       {assistResult && (
-        <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
-          <div className="flex flex-nowrap items-center justify-between gap-2">
+        <div className="min-w-0 rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex items-center gap-2 min-w-0 font-extrabold text-sm text-[var(--animal-text)]">
               <Bot className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
-              <span className="truncate">{assistResult.title}</span>
+              <span className="[overflow-wrap:anywhere]">{assistResult.title}</span>
             </div>
-            <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
                 type="button"
                 size="sm"
@@ -764,17 +764,17 @@ export default function NoteDetailPage() {
                   navigator.clipboard.writeText(assistResult.content);
                   toast.success("Đã sao chép kết quả AI");
                 }}
-                className="px-2.5 sm:px-3"
+                className="h-11 px-3 sm:h-9"
               >
-                <Copy className="h-3.5 w-3.5 sm:mr-1" />
-                <span className="hidden sm:inline">Sao chép</span>
+                <Copy className="h-3.5 w-3.5 mr-1" />
+                <span>Sao chép</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 onClick={handleAppendAssistToNote}
                 disabled={updateNote.isPending}
-                className="gap-1 whitespace-nowrap"
+                className="h-11 gap-1 whitespace-nowrap sm:h-9"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span>Chèn</span>
@@ -784,13 +784,14 @@ export default function NoteDetailPage() {
                 size="icon-sm"
                 variant="ghost"
                 aria-label="Đóng kết quả AI"
+                className="h-11 w-11 sm:h-9 sm:w-9"
                 onClick={() => setAssistResult(null)}
               >
                 <X className="h-4 w-4" />
               </Button>
             </div>
           </div>
-          <NoteRenderer content={assistResult.content} format="markdown" />
+          <NoteRenderer content={assistResult.content} format="markdown" className="min-w-0 [overflow-wrap:anywhere]" />
         </div>
       )}
 

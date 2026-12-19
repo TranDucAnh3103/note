@@ -35,6 +35,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   useKeyboardShortcuts();
 
   const { settings } = useSettingsStore();
+  const userId = useAuthStore((state) => state.user?._id);
   const token = useAuthStore((state) => state.token);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const updateAuth = useAuthStore((state) => state.updateAuth);
@@ -135,7 +136,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
           <CommandPalette />
         </>
       )}
-      {settings.aiEnabled && <FloatingChat />}
+      {settings.aiEnabled && <FloatingChat key={userId ?? "guest"} />}
     </div>
   );
 }

@@ -39,7 +39,7 @@ export default function SortDonutMenu() {
       title="Sắp xếp"
       triggerIcon={ArrowUpDown}
       triggerLabel={selectedSort.label}
-      ariaLabel={`Sắp xếp (${selectedSort.label}) — nhấn giữ hoặc rê chuột để chọn`}
+      ariaLabel={`Sắp xếp (${selectedSort.label}) — bấm hoặc nhấn giữ để chọn`}
       triggerVariant="outline"
       triggerSize="sm"
       triggerClassName="px-2.5 sm:px-3"

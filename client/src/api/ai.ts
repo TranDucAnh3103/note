@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   AiAssistAction,
   AiChatActionChip,
+  AiChatProposal,
   AiCommentSummary,
   AiMetadataSuggestion,
   AiOrganizePlan,
@@ -145,7 +146,23 @@ export const aiApi = {
     history?: Array<{ role: "user" | "assistant"; content: string }>,
   ): Promise<{
     success: boolean;
-    data: { response: string; actionsExecuted?: AiChatActionChip[] };
+    data: { response: string; proposal?: AiChatProposal };
   }> =>
     api.post("/ai/chat", { query, history }, { timeout: AI_TIMEOUT }),
+
+  confirmChatProposal: async (
+    proposalId: string,
+    confirm: boolean,
+  ): Promise<{
+    actionsExecuted?: AiChatActionChip[];
+    errors?: string[];
+    cancelled?: boolean;
+  }> => {
+    const res = await api.post<never, ApiResponse<{
+      actionsExecuted?: AiChatActionChip[];
+      errors?: string[];
+      cancelled?: boolean;
+    }>>("/ai/chat/confirm", { proposalId, confirm }, { timeout: AI_TIMEOUT });
+    return res.data;
+  },
 };
