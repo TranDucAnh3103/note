@@ -84,7 +84,6 @@ export default function DonutColorPicker({
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragSessionRef = useRef<{
     active: boolean;
     didDragRing: boolean;
@@ -94,26 +93,6 @@ export default function DonutColorPicker({
   const wasOpenOnDownRef = useRef(false);
 
   const activeHue = useMemo(() => hexToHue(value), [value]);
-
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    clearCloseTimer();
-    closeTimerRef.current = setTimeout(() => {
-      if (!dragSessionRef.current.active) {
-        setIsOpen(false);
-      }
-    }, 160);
-  }, [clearCloseTimer]);
-
-  useEffect(() => {
-    return () => clearCloseTimer();
-  }, [clearCloseTimer]);
 
   // Close when clicking outside
   useEffect(() => {
@@ -196,7 +175,6 @@ export default function DonutColorPicker({
 
   const handleTriggerPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    clearCloseTimer();
     wasOpenOnDownRef.current = isOpen;
     if (!isOpen) {
       setIsOpen(true);
@@ -211,7 +189,6 @@ export default function DonutColorPicker({
 
   const handleRingPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    clearCloseTimer();
     dragSessionRef.current = {
       active: true,
       didDragRing: true,
@@ -236,11 +213,13 @@ export default function DonutColorPicker({
     <div
       ref={wrapperRef}
       className="relative inline-flex items-center"
-      onMouseEnter={() => {
-        clearCloseTimer();
-        setIsOpen(true);
+      onKeyDown={(e) => {
+        if (isOpen && e.key === "Escape") {
+          e.stopPropagation();
+          setIsOpen(false);
+          wrapperRef.current?.querySelector("button")?.focus();
+        }
       }}
-      onMouseLeave={scheduleClose}
     >
       <button
         type="button"
@@ -277,8 +256,6 @@ export default function DonutColorPicker({
       {isOpen && (
         <div
           className="absolute left-1/2 top-[calc(50%-32px)] z-50 -translate-x-1/2 -translate-y-1/2 p-2 select-none touch-none"
-          onMouseEnter={clearCloseTimer}
-          onMouseLeave={scheduleClose}
         >
           <div
             ref={ringRef}

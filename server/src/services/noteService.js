@@ -202,8 +202,10 @@ class NoteService {
     }
   }
 
-  async update(id, userId, data) {
-    const existing = await Note.findOne({ _id: id, userId, deletedAt: null }).lean();
+  async update(id, userId, data, expectedUpdatedAt) {
+    const filter = { _id: id, userId, deletedAt: null };
+    if (expectedUpdatedAt !== undefined) filter.updatedAt = expectedUpdatedAt;
+    const existing = await Note.findOne(filter).lean();
     if (!existing) return null;
 
     const allowedFields = [
@@ -242,7 +244,7 @@ class NoteService {
     }
 
     const note = await Note.findOneAndUpdate(
-      { _id: id, userId, deletedAt: null },
+      filter,
       { $set: safeUpdate },
       { new: true, runValidators: true }
     );
@@ -250,9 +252,11 @@ class NoteService {
     return this.getById(note._id, userId);
   }
 
-  async delete(id, userId) {
+  async delete(id, userId, expectedUpdatedAt) {
+    const filter = { _id: id, userId, deletedAt: null };
+    if (expectedUpdatedAt !== undefined) filter.updatedAt = expectedUpdatedAt;
     const note = await Note.findOneAndUpdate(
-      { _id: id, userId, deletedAt: null },
+      filter,
       { $set: { deletedAt: new Date(), isPinned: false } },
       { new: true }
     );

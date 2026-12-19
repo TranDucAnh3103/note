@@ -296,7 +296,7 @@ export default function Header() {
                   title="Tạo ghi chú"
                   triggerIcon={Plus}
                   triggerLabel={t("note.create_short")}
-                  ariaLabel="Tạo ghi chú mới (rê chuột hoặc nhấn giữ để mở mẫu / nhập file)"
+                  ariaLabel="Tạo ghi chú mới — bấm để tạo ngay hoặc nhấn giữ để mở mẫu / nhập file"
                   triggerVariant="default"
                   triggerSize="default"
                   primaryTapAction={() => openCreateModal(currentFolderId)}

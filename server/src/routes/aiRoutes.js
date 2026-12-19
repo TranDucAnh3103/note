@@ -14,6 +14,7 @@ router.post('/organize/undo', protect, aiController.undoOrganizePlan);
 router.post('/assist', protect, aiController.assist);
 router.post('/summarize-comments', protect, aiController.summarizeComments);
 router.post('/chat', protect, aiController.chat);
+router.post('/chat/confirm', protect, aiController.confirmChatProposal);
 router.post('/search', protect, aiController.semanticSearch);
 
 module.exports = router;

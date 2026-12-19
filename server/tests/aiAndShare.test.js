@@ -164,3 +164,112 @@ test('only the server-managed 9Router provider uses the configured Unix socket',
     ['/v1/chat/completions', 'Bearer unit-test-key'],
   ]);
 });
+
+test('chat refuses off-topic and unsupported note answers, and only stages note writes', async (t) => {
+  const agent = require('../src/ai/agent/NoteAgent');
+  const Proposal = require('../src/models/AiChatProposal');
+  const service = require('../src/services/noteService');
+  const userId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const id = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const noteId = 'cccccccccccccccccccccccc';
+  const updatedAt = new Date();
+  const call = (name, args) => ({
+    id: name,
+    type: 'function',
+    function: { name, arguments: JSON.stringify(args) },
+  });
+
+  const staged = t.mock.method(Proposal, 'create', async (data) => ({ ...data, _id: id }));
+  const create = t.mock.method(service, 'create');
+  const update = t.mock.method(service, 'update');
+  const remove = t.mock.method(service, 'delete');
+  t.mock.method(service, 'getById', async (requestedId, owner) =>
+    requestedId === noteId && owner === userId ? { _id: noteId, title: 'Kế hoạch', updatedAt } : null
+  );
+  const replies = [
+    JSON.stringify({ kind: 'off_topic', response: 'An off-topic answer' }),
+    JSON.stringify({ kind: 'notes', response: 'Invented content', noteIds: [noteId] }),
+    { tool_calls: [
+      call('create_note', { title: 'Bản nháp', content: 'Nội dung đã cung cấp' }),
+      call('update_note', { noteId, content: 'Nội dung mới' }),
+      call('delete_note', { noteId: 'dddddddddddddddddddddddd' }),
+    ] },
+    JSON.stringify({ kind: 'actions', response: 'Changes proposed' }),
+  ];
+  t.mock.method(agent.provider, 'generateText', async () => replies.shift());
+
+  assert.match((await agent.chat(userId, 'Câu hỏi ngoài MemoStack')).response, /chỉ hỗ trợ/);
+  assert.match((await agent.chat(userId, 'Ghi chú không tồn tại')).response, /không tìm thấy/);
+  const result = await agent.chat(userId, 'Tạo và sửa ghi chú');
+  assert.equal(result.proposal.id, id);
+  assert.deepEqual(result.proposal.actions.map(({ tool, title }) => [tool, title]), [
+    ['create_note', 'Bản nháp'], ['update_note', 'Kế hoạch'],
+  ]);
+  assert.equal(staged.mock.calls[0].arguments[0].actions[1].updatedAt, updatedAt);
+  for (const method of [create, update, remove]) assert.equal(method.mock.callCount(), 0);
+});
+
+test('only the proposal owner can confirm once, with stale failures and retry results preserved', async (t) => {
+  const Proposal = require('../src/models/AiChatProposal');
+  const service = require('../src/services/noteService');
+  const embedding = require('../src/services/embeddingService');
+  const chunks = require('../src/services/chunkService');
+  const { resolveProposal } = require('../src/ai/tools/chatActions');
+  const userId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const id = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const noteId = 'cccccccccccccccccccccccc';
+  const updatedAt = new Date();
+  const proposal = {
+    _id: id, userId, status: 'pending',
+    expiresAt: new Date(Date.now() + 60000),
+    actions: [
+      { tool: 'create_note', title: 'Bản nháp', fields: { title: 'Bản nháp', content: 'Text' } },
+      { tool: 'update_note', title: 'Đã đổi', noteId, updatedAt, fields: { content: 'Text' } },
+      { tool: 'delete_note', title: 'Kế hoạch', noteId, updatedAt, fields: {} },
+    ],
+  };
+
+  const matches = (filter) => filter._id === id && filter.userId === userId &&
+    proposal.expiresAt > filter.expiresAt.$gt;
+  t.mock.method(Proposal, 'findOneAndUpdate', (filter, update) => ({
+    lean: async () => {
+      if (!matches(filter) || proposal.status !== filter.status) return null;
+      Object.assign(proposal, update.$set);
+      return { ...proposal };
+    },
+  }));
+  t.mock.method(Proposal, 'findOne', (filter) => ({
+    select: () => ({ lean: async () => matches(filter) ? { ...proposal } : null }),
+  }));
+  t.mock.method(Proposal, 'updateOne', async (_filter, update) => Object.assign(proposal, update.$set));
+  const create = t.mock.method(service, 'create', async (data) => ({ ...data, _id: noteId }));
+  const update = t.mock.method(service, 'update', async () => null);
+  const remove = t.mock.method(service, 'delete', async () => ({ _id: noteId }));
+  t.mock.method(embedding, 'processAndStoreNote', async () => {});
+  t.mock.method(embedding, 'deleteNoteEmbeddings', async () => {});
+  t.mock.method(chunks, 'rebuildChunksForUser', async () => {});
+
+  await assert.rejects(resolveProposal('dddddddddddddddddddddddd', id, true), /hết hạn/);
+  assert.equal(create.mock.callCount(), 0);
+  const outcomes = await Promise.allSettled([
+    resolveProposal(userId, id, true), resolveProposal(userId, id, true),
+  ]);
+  assert.equal(outcomes[0].status, 'fulfilled');
+  assert.equal(outcomes[1].status, 'rejected');
+  const result = outcomes[0].value;
+  assert.deepEqual(result.actionsExecuted.map(({ tool }) => tool), ['create_note', 'delete_note']);
+  assert.match(result.errors[0], /đã thay đổi/);
+  assert.deepEqual(update.mock.calls[0].arguments, [noteId, userId, { content: 'Text' }, updatedAt]);
+  assert.deepEqual(remove.mock.calls[0].arguments, [noteId, userId, updatedAt]);
+  assert.deepEqual(await resolveProposal(userId, id, true), result);
+  assert.equal(create.mock.callCount(), 1);
+  assert.equal(remove.mock.callCount(), 1);
+
+  proposal.status = 'pending';
+  assert.deepEqual(await resolveProposal(userId, id, false), { cancelled: true });
+  await assert.rejects(resolveProposal(userId, id, true), /hết hạn/);
+  proposal.status = 'pending';
+  proposal.expiresAt = new Date(0);
+  await assert.rejects(resolveProposal(userId, id, true), /hết hạn/);
+  assert.equal(create.mock.callCount(), 1);
+});

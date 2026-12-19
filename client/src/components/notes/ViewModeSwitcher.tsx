@@ -45,7 +45,7 @@ export default function ViewModeSwitcher({
       title="Kiểu xem"
       triggerIcon={current.icon}
       triggerLabel={current.shortLabel}
-      ariaLabel={`Chế độ hiển thị (${current.shortLabel}) — nhấn giữ hoặc rê chuột để đổi`}
+      ariaLabel={`Chế độ hiển thị (${current.shortLabel}) — bấm hoặc nhấn giữ để đổi`}
       triggerVariant="outline"
       triggerSize="sm"
       triggerClassName="px-2.5 sm:px-3"
