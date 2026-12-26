@@ -68,6 +68,7 @@ const noteSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    aiOrganizeStamp: { type: mongoose.Schema.Types.Mixed, select: false },
     wikiLinks: {
       type: [String],
       default: [],

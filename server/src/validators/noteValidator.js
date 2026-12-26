@@ -42,6 +42,7 @@ exports.createNoteValidation = [
 
 exports.updateNoteValidation = [
   param('id').isMongoId().withMessage('Invalid note ID'),
+  body('expectedUpdatedAt').optional().isISO8601({ strict: true }),
   body('title')
     .optional()
     .trim()

@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, X, Send, Bot, User, Trash2, CheckCircle2 } from "lucide-react";
 import { Button, Input } from "@/components/ui";
@@ -12,7 +13,8 @@ import {
   NOTE_STATS_QUERY_KEY,
   TAGS_QUERY_KEY,
 } from "@/hooks";
-import type { AiChatActionChip, AiChatProposal } from "@/types";
+import type { AiChatActionChip, AiChatContext, AiChatProposal, AiNoteSource } from "@/types";
+import { useAiChatStore } from "@/store/aiChatStore";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -24,13 +26,14 @@ interface Message {
   proposal?: AiChatProposal;
   actionStatus?: string;
   actionErrors?: string[];
+  sources?: AiNoteSource[];
 }
 
 const WELCOME_MESSAGE: Message = {
   id: "welcome",
   role: "ai",
   content:
-    "Xin chào! Tôi là trợ lý AI MemoStack. Tôi có thể giúp gì cho bạn dựa trên các ghi chú của bạn?",
+    "Bạn có thể hỏi tự do, hoặc chọn phạm vi ghi chú để nhận câu trả lời có nguồn.",
 };
 
 const MAX_CHAT_MESSAGES = 50;
@@ -59,6 +62,12 @@ const FIELD_LABELS: Record<string, string> = {
 
 export default function FloatingChat() {
   const queryClient = useQueryClient();
+  const { pathname } = useLocation();
+  const routeNoteId = /^\/notes\/([a-f\d]{24})$/i.exec(pathname)?.[1];
+  const launch = useAiChatStore((state) => state.request);
+  const consumeLaunch = useAiChatStore((state) => state.consume);
+  const [context, setContext] = useState<AiChatContext>({ scope: "free" });
+  const [sendError, setSendError] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([WELCOME_MESSAGE]);
   const [inputValue, setInputValue] = useState("");
@@ -66,6 +75,23 @@ export default function FloatingChat() {
   const busyRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!launch || isLoading) return;
+    consumeLaunch();
+    if (!ensureAuthenticated("trò chuyện cùng trợ lý AI")) return;
+    setContext(launch);
+    setMessages([WELCOME_MESSAGE]);
+    setInputValue("");
+    setSendError("");
+    setIsOpen(true);
+  }, [launch, isLoading, consumeLaunch]);
+
+  const switchScope = (scope: AiChatContext["scope"]) => {
+    setContext(scope === "note" ? { scope, noteId: routeNoteId || context.noteId } : { scope });
+    setMessages([WELCOME_MESSAGE]);
+    setSendError("");
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -109,6 +135,7 @@ export default function FloatingChat() {
     const trimmed = inputValue.trim();
     if (!trimmed || busyRef.current) return;
     busyRef.current = true;
+    setSendError("");
 
     const userMessage: Message = {
       id: `${Date.now()}-u`,
@@ -123,12 +150,12 @@ export default function FloatingChat() {
     try {
       const history = messages
         .filter((m) => m.id !== "welcome")
-        .slice(-6)
+        .slice(-8)
         .map((m) => ({
           role: (m.role === "ai" ? "assistant" : "user") as "user" | "assistant",
           content: m.content,
         }));
-      const res = await aiApi.chat(trimmed, history);
+      const res = await aiApi.chat(trimmed, history, context);
       if (res?.success && res?.data?.response) {
         appendMessages([
           {
@@ -136,26 +163,16 @@ export default function FloatingChat() {
             role: "ai",
             content: res.data.response,
             proposal: res.data.proposal,
+            sources: res.data.sources,
           },
         ]);
       } else {
-        appendMessages([
-          {
-            id: `${Date.now()}-a`,
-            role: "ai",
-            content: "Không nhận được phản hồi từ trợ lý AI.",
-          },
-        ]);
+        throw new Error("Không nhận được phản hồi từ trợ lý AI.");
       }
     } catch (error) {
-      appendMessages([
-        {
-          id: `${Date.now()}-a`,
-          role: "ai",
-          content:
-            error instanceof Error ? error.message : "Đã xảy ra lỗi kết nối với AI.",
-        },
-      ]);
+      setMessages((current) => current.filter((message) => message.id !== userMessage.id));
+      setInputValue((current) => current || trimmed);
+      setSendError(error instanceof Error ? error.message : "Đã xảy ra lỗi kết nối với AI.");
     } finally {
       busyRef.current = false;
       setIsLoading(false);
@@ -211,6 +228,10 @@ export default function FloatingChat() {
             aria-label="Mở trợ lý AI"
             onClick={() => {
               if (ensureAuthenticated("trò chuyện cùng trợ lý AI")) {
+                if (context.scope !== "free") {
+                  switchScope("free");
+                  setInputValue("");
+                }
                 setIsOpen(true);
               }
             }}
@@ -257,6 +278,29 @@ export default function FloatingChat() {
             </div>
           </div>
 
+          <div className="shrink-0 space-y-1 border-b px-3 py-2">
+            <label className="flex items-center gap-2 text-sm">
+              Phạm vi
+              <select value={context.scope} disabled={isLoading}
+                className="min-w-0 flex-1 rounded-lg border bg-background p-2"
+                onChange={(event) => switchScope(event.currentTarget.value as AiChatContext["scope"])}>
+                <option value="free">Hỏi tự do</option>
+                <option value="note" disabled={!routeNoteId && !context.noteId}>Ghi chú này</option>
+                <option value="library">Kho ghi chú</option>
+              </select>
+            </label>
+            {context.selection && (
+              <div className="flex min-w-0 items-center gap-2 text-xs">
+                <span className="min-w-0 flex-1 truncate">Đoạn chọn · {context.selection}</span>
+                <button type="button" disabled={isLoading} className="shrink-0 underline"
+                  onClick={() => {
+                    setContext({ scope: "note", noteId: context.noteId });
+                    setMessages([WELCOME_MESSAGE]);
+                  }}>Bỏ đoạn chọn</button>
+              </div>
+            )}
+          </div>
+
           {/* Messages Area */}
           <div
             ref={logRef}
@@ -299,6 +343,7 @@ export default function FloatingChat() {
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
+                          img: ({ alt }) => <span>{alt}</span>,
                           pre: ({ node: _node, ...props }) => (
                             <pre
                               {...props}
@@ -317,6 +362,17 @@ export default function FloatingChat() {
                       >
                         {msg.content}
                       </ReactMarkdown>
+                      {Boolean(msg.sources?.length) && (
+                        <ul className="not-prose space-y-2 border-t pt-2" aria-label="Nguồn ghi chú">
+                          {msg.sources?.map((source) => (
+                            <li key={source.id}>
+                              <Link className="font-semibold underline" to={"/notes/" + source.id}
+                                onClick={() => setIsOpen(false)}>{source.title}</Link>
+                              {source.snippet && <p className="line-clamp-3 text-xs">{source.snippet}</p>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {msg.proposal && (
                         <div className="not-prose space-y-2 border-t border-[var(--animal-border-subtle)] pt-2">
                           <ul className="space-y-2">
@@ -330,6 +386,11 @@ export default function FloatingChat() {
                                       {Object.entries(action.fields).map(([field, value]) => (
                                         <div key={field}>
                                           <dt className="font-semibold">{FIELD_LABELS[field]}</dt>
+                                          {action.before && field in action.before && (
+                                            <dd className="max-h-40 overflow-auto whitespace-pre-wrap text-muted-foreground">
+                                              Trước · {String(action.before[field] ?? "Trống")}
+                                            </dd>
+                                          )}
                                           <dd className="max-h-48 overflow-auto whitespace-pre-wrap">
                                             {field === "folderId" ? action.folderName ?? "Không phân loại"
                                               : typeof value === "boolean" ? (value ? "Có" : "Không")
@@ -398,6 +459,7 @@ export default function FloatingChat() {
           </div>
 
           {/* Input Area */}
+          {sendError && <p role="alert" className="shrink-0 px-3 py-2 text-sm text-destructive">{sendError}</p>}
           <div className="shrink-0 bg-card border-t-[1.5px] border-[var(--animal-border-subtle)] pt-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-3">
             <div className="flex gap-2 items-center">
               <Input

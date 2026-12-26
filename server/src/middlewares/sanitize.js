@@ -37,10 +37,13 @@ const sanitizeObject = (obj, options = {}, currentKey = null) => {
     if (preserveContentField && RAW_CONTENT_KEYS.has(currentKey)) {
       return obj.replace(/\0/g, '');
     }
-    return sanitizeHtml(obj, {
+    const sanitized = sanitizeHtml(obj, {
       allowedTags: [],
       allowedAttributes: {},
     });
+    return preserveContentField && currentKey === 'title'
+      ? sanitized.replace(/&(?:amp;)+/g, '&')
+      : sanitized;
   }
 
   if (Array.isArray(obj)) {

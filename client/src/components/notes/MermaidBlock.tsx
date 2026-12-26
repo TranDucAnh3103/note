@@ -22,6 +22,7 @@ import CodeBlock from "./CodeBlock";
 interface MermaidBlockProps {
   code: string;
   hasCustomColor?: boolean;
+  onRendered?: (source: string, success: boolean) => void;
 }
 
 let renderCounter = 0;
@@ -29,6 +30,7 @@ let renderCounter = 0;
 export default function MermaidBlock({
   code,
   hasCustomColor = false,
+  onRendered,
 }: MermaidBlockProps) {
   const isDarkMode = useThemeStore((state) => state.isDarkMode);
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -48,6 +50,7 @@ export default function MermaidBlock({
         setSvg("");
         setError(null);
         setIsLoading(false);
+        onRendered?.(code, false);
         return;
       }
 
@@ -95,6 +98,7 @@ export default function MermaidBlock({
         if (!cancelled) {
           setSvg(result.svg);
           setError(null);
+          onRendered?.(code, true);
         }
       } catch (err: unknown) {
         if (!cancelled) {
@@ -104,6 +108,7 @@ export default function MermaidBlock({
               ? err.message
               : "Cú pháp sơ đồ Mermaid chưa hợp lệ.";
           setError(msg);
+          onRendered?.(code, false);
         }
       } finally {
         if (!cancelled) {
@@ -116,7 +121,7 @@ export default function MermaidBlock({
     return () => {
       cancelled = true;
     };
-  }, [code, isDarkMode, hasCustomColor, reactId]);
+  }, [code, isDarkMode, hasCustomColor, reactId, onRendered]);
 
   const handleCopy = async () => {
     try {

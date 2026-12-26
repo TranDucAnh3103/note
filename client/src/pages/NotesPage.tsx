@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
   FileText,
   FolderOpen,
@@ -11,6 +11,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useNotes, useFolder, useI18n } from "@/hooks";
+import { useQuery } from "@tanstack/react-query";
+import { aiApi } from "@/api/ai";
 import { useSearchStore } from "@/store";
 import { useSettingsStore } from "@/store/settingsStore";
 import {
@@ -22,6 +24,7 @@ import {
   BulkActionBar,
 } from "@/components/notes";
 import {
+  Button,
   DonutMenu,
   Pagination,
   type DonutMenuItem,
@@ -38,6 +41,12 @@ export default function NotesPage() {
   const [page, setPage] = useState(1);
   const [showSmartCapture, setShowSmartCapture] = useState(false);
   const [showOrganize, setShowOrganize] = useState(false);
+  const [showSemantic, setShowSemantic] = useState(false);
+  const relatedSearch = useQuery({
+    queryKey: ["ai-note-search", searchQuery, folderId, tag],
+    queryFn: () => aiApi.searchNotes({ query: searchQuery, folderId, tag, limit: 8 }),
+    enabled: showSemantic && settings.aiEnabled && Boolean(searchQuery.trim()),
+  });
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -45,6 +54,7 @@ export default function NotesPage() {
   useEffect(() => {
     setPage(1);
     setSelectedIds([]);
+    setShowSemantic(false);
   }, [folderId, tag, searchQuery, selectedSort.value, selectedSort.order]);
 
   const { data: notesData, isLoading } = useNotes({
@@ -96,15 +106,15 @@ export default function NotesPage() {
             icon: Bot,
             onSelect: () => setShowSmartCapture(true),
           },
-          {
-            id: "ai-organize",
-            label: "AI Sắp xếp ghi chú",
-            shortLabel: "AI Sắp xếp",
-            icon: FolderKanban,
-            onSelect: () => setShowOrganize(true),
-          },
         ]
       : []),
+    ...(settings.aiEnabled ? [{
+      id: "ai-organize",
+      label: "AI Sắp xếp ghi chú",
+      shortLabel: "AI Sắp xếp",
+      icon: FolderKanban,
+      onSelect: () => setShowOrganize(true),
+    }] : []),
   ];
 
   return (
@@ -146,6 +156,31 @@ export default function NotesPage() {
           />
         </div>
       </div>
+
+      {settings.aiEnabled && Boolean(searchQuery.trim()) && (
+        <section className="space-y-2">
+          <Button type="button" variant="outline" aria-expanded={showSemantic}
+            onClick={() => setShowSemantic((current) => !current)}>Tìm thêm theo ý nghĩa</Button>
+          {showSemantic && (
+            <>
+              {relatedSearch.isFetching && <p role="status" className="text-sm">Đang tìm ghi chú…</p>}
+              {relatedSearch.error && <p role="alert" className="text-sm text-destructive">{relatedSearch.error.message}</p>}
+              {relatedSearch.data && !relatedSearch.data.semanticAvailable &&
+                <p className="text-sm">Tìm theo ý nghĩa chưa sẵn sàng. Đang hiện kết quả từ khóa.</p>}
+              {relatedSearch.data?.sources.length === 0 && <p className="text-sm">Chưa tìm thấy nguồn phù hợp.</p>}
+              <ul className="space-y-2">
+                {relatedSearch.data?.sources.map((source) => (
+                  <li key={source.id} className="rounded-lg border p-3">
+                    <Link to={"/notes/" + source.id} className="font-semibold underline">{source.title}</Link>
+                    <p className="text-xs">{source.match === "keyword" ? "Khớp từ khóa" : "Tương đồng nội dung"}</p>
+                    <p className="line-clamp-2 text-sm">{source.snippet}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       {/* Notes grid */}
       <NoteGrid
@@ -195,6 +230,9 @@ export default function NotesPage() {
       <AiOrganizeModal
         open={showOrganize}
         onOpenChange={setShowOrganize}
+        folderId={folderId}
+        tag={tag}
+        selectedNoteIds={selectedIds}
       />
     </div>
   );

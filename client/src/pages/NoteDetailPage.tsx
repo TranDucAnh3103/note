@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -90,10 +90,27 @@ import {
   extractMarkdownToc,
   toggleChecklistItem,
 } from "@/utils";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { aiApi } from "@/api/ai";
-import { noteApi } from "@/api/notes";
-import type { AiAssistAction, CommentAnchor } from "@/types";
+import MermaidBlock from "@/components/notes/MermaidBlock";
+import { useAiChatStore } from "@/store/aiChatStore";
+import { noteApi, plainNoteTitle } from "@/api/notes";
+import type { AiAssistAction, AiAssistResult, AiNoteSource, CommentAnchor } from "@/types";
 import { cn } from "@/lib/utils";
+
+function hasOpenMarkdownFence(content: string): boolean {
+  let openFence: string | undefined;
+  for (const line of content.split("\n")) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    if (!openFence) {
+      openFence = match[1];
+    } else if (match[1].startsWith(openFence) && !match[2].trim()) {
+      openFence = undefined;
+    }
+  }
+  return Boolean(openFence);
+}
 
 export default function NoteDetailPage() {
   const { id } = useParams();
@@ -116,6 +133,10 @@ export default function NoteDetailPage() {
   const { t } = useI18n();
 
   const articleRef = useRef<HTMLElement | null>(null);
+  const openAiChat = useAiChatStore((state) => state.open);
+  const [selectedExcerpt, setSelectedExcerpt] = useState("");
+  const [related, setRelated] = useState<{ noteId: string; sources: AiNoteSource[]; semanticAvailable: boolean } | null>(null);
+  const [isFindingRelated, setIsFindingRelated] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showRevisionsModal, setShowRevisionsModal] = useState(false);
@@ -128,11 +149,30 @@ export default function NoteDetailPage() {
   );
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [summaryNoteId, setSummaryNoteId] = useState<string | null>(null);
+  const [summaryMode, setSummaryMode] = useState("brief");
+  const [summaryPreview, setSummaryPreview] = useState<{ noteId: string; summary: string; tags: string[]; updatedAt: string } | null>(null);
+  const [summaryError, setSummaryError] = useState("");
+  const [isSavingSummary, setIsSavingSummary] = useState(false);
   const [isAssisting, setIsAssisting] = useState(false);
   const [assistResult, setAssistResult] = useState<{
+    noteId: string;
+    updatedAt: string;
     title: string;
     content: string;
+    diagram?: { code: string; caption: string };
+    items?: string[];
+    truncated?: boolean;
+    replacements?: AiAssistResult["replacements"];
   } | null>(null);
+  const [renderedDiagram, setRenderedDiagram] = useState<string | null>(null);
+  const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
+  const [diagramType, setDiagramType] = useState("auto");
+  const [assistSaveError, setAssistSaveError] = useState("");
+  const onDiagramRendered = useCallback((source: string, success: boolean) => {
+    setRenderedDiagram(success ? source : null);
+  }, []);
+  const assistWriteInFlight = useRef(false);
   const [viewSource, setViewSource] = useState(false);
   const [wideMode, setWideMode] = useState(false);
 
@@ -182,24 +222,50 @@ export default function NoteDetailPage() {
     );
   }
 
+  const preview = summaryPreview?.noteId === note._id ? summaryPreview : null;
+  const canSaveSummary = Boolean(preview && preview.updatedAt === note.updatedAt);
   const handleSummarize = async () => {
-    if (isSummarizing || note.isAiProcessed) return;
+    if (isSummarizing || isSavingSummary) return;
+    setSummaryError("");
+    setSummaryPreview(null);
+    setIsSummarizing(true);
     try {
-      setIsSummarizing(true);
-      const res: any = await aiApi.summarizeNote(note._id);
-      if (res?.success) {
-        toast.success("Đã tóm tắt ghi chú bằng AI!");
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: [...NOTES_QUERY_KEY, note._id],
-          }),
-          queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY }),
-        ]);
-      }
-    } catch (err: any) {
-      toast.error(err?.message || "Không thể tóm tắt ghi chú");
+      const result = await aiApi.summarizeNote(note._id, summaryMode);
+      if (!result?.summary?.trim()) throw new Error("AI không trả về nội dung tóm tắt.");
+      setSummaryPreview({ ...result, noteId: note._id });
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : "Không thể tạo tóm tắt.");
     } finally {
       setIsSummarizing(false);
+    }
+  };
+
+  const handleSaveSummary = async (saveTags: boolean) => {
+    if (!preview || !canSaveSummary || isSavingSummary) return;
+    setSummaryError("");
+    setIsSavingSummary(true);
+    try {
+      const saved = saveTags
+        ? await updateNote.mutateAsync({
+            id: note._id,
+            data: {
+              tags: [...new Set([...note.tags, ...preview.tags])].slice(0, 10),
+              expectedUpdatedAt: preview.updatedAt,
+            },
+          })
+        : await aiApi.saveSummary(note._id, preview.summary, preview.updatedAt);
+      queryClient.setQueryData([...NOTES_QUERY_KEY, note._id], saved);
+      setSummaryPreview({ ...preview, updatedAt: saved.updatedAt });
+      if (!saveTags) {
+        setSummaryNoteId(null);
+        toast.success("Đã lưu bản tóm tắt");
+      }
+      void queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY });
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : "Không thể lưu thay đổi.");
+      void queryClient.invalidateQueries({ queryKey: [...NOTES_QUERY_KEY, note._id] });
+    } finally {
+      setIsSavingSummary(false);
     }
   };
 
@@ -219,16 +285,41 @@ export default function NoteDetailPage() {
     setShowDeleteDialog(false);
   };
 
+  const findRelatedNotes = async () => {
+    setIsFindingRelated(true);
+    try {
+      const result = await aiApi.searchNotes({ noteId: note._id, limit: 5 });
+      setRelated({ ...result, noteId: note._id });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không thể tìm ghi chú liên quan.");
+    } finally {
+      setIsFindingRelated(false);
+    }
+  };
+
   const handleAssist = async (action: AiAssistAction, label: string) => {
-    if (!note.content || isAssisting) return;
+    if (!note.content?.trim() || isAssisting) return;
     setIsAssisting(true);
     try {
       const res = await aiApi.assist({
-        content: note.content,
+        content: selectedExcerpt && note.content.includes(selectedExcerpt) ? selectedExcerpt : note.content,
         action,
         language: note.language,
+        diagramType,
       });
-      setAssistResult({ title: label, content: res.result });
+      setRenderedDiagram(null);
+      setAssistSaveError("");
+      setSelectedTasks(res.items ?? []);
+      setAssistResult({
+        noteId: note._id,
+        updatedAt: note.updatedAt,
+        title: label,
+        content: res.result,
+        diagram: res.diagram,
+        items: res.items,
+        truncated: res.truncated,
+        replacements: res.replacements,
+      });
     } catch (err: unknown) {
       toast.error(
         err instanceof Error ? err.message : "Không thể chạy trợ lý AI",
@@ -238,14 +329,77 @@ export default function NoteDetailPage() {
     }
   };
 
-  const handleAppendAssistToNote = async () => {
-    if (!assistResult) return;
-    const nextContent = `${note.content || ""}\n\n---\n### ${assistResult.title}\n\n${assistResult.content}`.trim();
-    await updateNote.mutateAsync({
-      id: note._id,
-      data: { content: nextContent },
-    });
-    setAssistResult(null);
+  const usableExcerpt = selectedExcerpt && note.content?.includes(selectedExcerpt) ? selectedExcerpt : "";
+  const activeAssist = assistResult?.noteId === note._id ? assistResult : null;
+  const assistMarkdown = activeAssist?.diagram
+    ? ["```mermaid", activeAssist.diagram.code.trim(), "```", "", activeAssist.diagram.caption].join("\n").trim()
+    : activeAssist?.items
+      ? selectedTasks.map((item) => "- [ ] " + item).join("\n")
+      : activeAssist?.content ?? "";
+  const isAssistStale = Boolean(activeAssist && activeAssist.updatedAt !== note.updatedAt);
+  const canSaveAssist = Boolean(
+    activeAssist && assistMarkdown.trim() && !isAssistStale &&
+    (!activeAssist.diagram || (renderedDiagram === activeAssist.diagram.code &&
+      !/^\s*(?:`{3,}|~{3,})/m.test(activeAssist.diagram.code)))
+  );
+
+  const section = activeAssist ? "### " + activeAssist.title + "\n\n" + assistMarkdown : "";
+  const appendedContent = [note.content, section].filter(Boolean).join("\n\n");
+  const requiresSeparateNote = (note.format || "markdown") !== "markdown" ||
+    hasOpenMarkdownFence(note.content || "") || appendedContent.length > 100000;
+  const isMermaidSourceValid = !activeAssist?.diagram || !/^\s*(?:`{3,}|~{3,})/m.test(activeAssist.diagram.code);
+
+  const saveAssistContent = async (nextContent: string) => {
+    if (!activeAssist || isAssistStale || assistWriteInFlight.current) return;
+    if (nextContent.length > 100000) {
+      setAssistSaveError("Nội dung vượt giới hạn 100.000 ký tự. Hãy lưu vào ghi chú riêng.");
+      return;
+    }
+    assistWriteInFlight.current = true;
+    setAssistSaveError("");
+    try {
+      await updateNote.mutateAsync({
+        id: note._id,
+        data: { content: nextContent, expectedUpdatedAt: activeAssist.updatedAt },
+      });
+      setAssistResult(null);
+    } catch (error) {
+      setAssistSaveError(error instanceof Error ? error.message : "Không thể lưu kết quả AI.");
+      void queryClient.invalidateQueries({ queryKey: [...NOTES_QUERY_KEY, note._id] });
+    } finally {
+      assistWriteInFlight.current = false;
+    }
+  };
+
+  const handleAppendAssistToNote = () => {
+    if (!activeAssist || !canSaveAssist || assistWriteInFlight.current) return;
+    if (requiresSeparateNote) {
+      if (section.length > 100000) {
+        setAssistSaveError("Kết quả quá dài để lưu vào một ghi chú.");
+        return;
+      }
+      const folder = typeof note.folderId === "object" ? note.folderId?._id : note.folderId;
+      openCreateModal(folder || null, {
+        title: activeAssist.title + " · " + note.title.slice(0, 150),
+        content: section,
+        format: "markdown",
+      });
+      return;
+    }
+    void saveAssistContent(appendedContent);
+  };
+
+  const linkRelatedNote = (source: AiNoteSource) => {
+    const url = "/notes/" + source.id;
+    const current = note.content || "";
+    if (current.includes("](" + url + ")") || updateNote.isPending) return;
+    const label = source.title.replace(/[\[\]\r\n]/g, " ");
+    const content = [current, "Liên quan: [" + label + "](" + url + ")"].filter(Boolean).join("\n\n");
+    if (content.length > 100000) {
+      toast.error("Ghi chú đã gần giới hạn độ dài.");
+      return;
+    }
+    updateNote.mutate({ id: note._id, data: { content, expectedUpdatedAt: note.updatedAt } });
   };
 
   const handleToggleCheckbox = (index: number, nextChecked: boolean) => {
@@ -257,12 +411,12 @@ export default function NoteDetailPage() {
     if (updatedContent === (note.content || "")) return;
     updateNote.mutate({
       id: note._id,
-      data: { content: updatedContent },
+      data: { content: updatedContent, expectedUpdatedAt: navigator.onLine ? note.updatedAt : undefined },
     });
   };
 
   const handleWikiLinkClick = async (targetTitle: string) => {
-    const clean = targetTitle.trim();
+    const clean = plainNoteTitle(targetTitle).trim();
     if (!clean) return;
     try {
       const res = await noteApi.getAll({ search: clean, limit: 15 });
@@ -358,27 +512,48 @@ export default function NoteDetailPage() {
     },
   ];
 
+  const hasCode = note.format === "code" || /^ {0,3}(?:`{3,}|~{3,})[a-z][\w+-]*/im.test(note.content || "");
   const aiAssistItems: DonutMenuItem[] = [
     {
       id: "ai-summarize",
-      label: note.isAiProcessed ? "Đã tóm tắt AI" : t("note.ai_summarize"),
+      label: t("note.ai_summarize"),
       shortLabel: "Tóm tắt",
       icon: Bot,
-      disabled: isSummarizing || note.isAiProcessed,
-      onSelect: handleSummarize,
+      disabled: isSummarizing || !note.content?.trim(),
+      onSelect: () => {
+        setSummaryPreview(null);
+        setSummaryError("");
+        setSummaryNoteId(note._id);
+      },
+    },
+    {
+      id: "ai-chat-note",
+      label: "Hỏi AI về ghi chú này",
+      shortLabel: "Hỏi AI",
+      icon: Bot,
+      onSelect: () => openAiChat({ scope: "note", noteId: note._id,
+        selection: usableExcerpt || undefined }),
+    },
+    {
+      id: "ai-improve",
+      label: "Gợi ý cải thiện ghi chú",
+      shortLabel: "Cải thiện",
+      icon: FileText,
+      onSelect: () => handleAssist("improve-note", "Gợi ý cải thiện ghi chú"),
     },
     {
       id: "ai-explain",
-      label: "Giải thích Code / Nội dung",
+      label: hasCode ? "Giải thích mã nguồn" : "Giải thích nội dung",
       shortLabel: "Giải thích",
       icon: Code2,
-      onSelect: () => handleAssist("explain-code", "Giải thích mã nguồn"),
+      onSelect: () => handleAssist("explain-code", hasCode ? "Giải thích mã nguồn" : "Giải thích nội dung"),
     },
     {
       id: "ai-optimize",
       label: "Tối ưu & Review Code",
       shortLabel: "Tối ưu",
       icon: CheckSquare,
+      disabled: !hasCode && !usableExcerpt,
       onSelect: () => handleAssist("optimize-code", "Gợi ý tối ưu Code"),
     },
     {
@@ -617,15 +792,17 @@ export default function NoteDetailPage() {
                 items={aiAssistItems}
                 title="Trợ lý AI"
                 triggerIcon={Bot}
-                triggerLabel={
-                  isSummarizing || isAssisting ? "Đang xử lý..." : "AI"
-                }
+                triggerLabel="AI"
+                labelBreakpoint="always"
                 disabled={isSummarizing || isAssisting}
-                ariaLabel="Trợ lý AI — nhấn giữ hoặc rê chuột để chọn tác vụ AI"
-                triggerVariant="outline"
+                ariaLabel="Trợ lý AI"
+                triggerVariant="secondary"
                 triggerSize="sm"
-                triggerClassName="px-2.5 sm:px-3"
+                triggerClassName="min-h-11 px-2.5 sm:min-h-9 sm:px-3"
               />
+            )}
+            {(isSummarizing || isAssisting) && (
+              <span role="status" className="sr-only">AI đang xử lý</span>
             )}
 
             <DropdownMenu>
@@ -734,25 +911,82 @@ export default function NoteDetailPage() {
       )}
 
       {/* AI Summary */}
-      {note.summary && (
+      {note.summary?.trim() && (
         <div className="rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/40 bg-[var(--animal-primary-bg)] p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-2 font-bold text-sm text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
             <Bot className="h-4 w-4" />
             {t("note.ai_summary")}
           </div>
-          <p className="text-sm text-[var(--animal-text-body)] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
-            {note.summary}
-          </p>
+          <NoteRenderer content={note.summary} format="markdown" className="min-w-0 [overflow-wrap:anywhere]" />
+        </div>
+      )}
+
+      <Dialog open={summaryNoteId === note._id} onOpenChange={(open) => {
+        if (!open && !isSavingSummary) setSummaryNoteId(null);
+      }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Tóm tắt ghi chú</DialogTitle>
+            <DialogDescription>Chọn kiểu tóm tắt và xem trước trước khi lưu.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid min-w-40 flex-1 gap-1 text-sm">
+              Kiểu tóm tắt
+              <select className="rounded-xl border bg-background p-2" value={summaryMode}
+                disabled={isSummarizing || isSavingSummary}
+                onChange={(event) => {
+                  setSummaryMode(event.currentTarget.value);
+                  setSummaryPreview(null);
+                }}>
+                <option value="brief">Ngắn</option>
+                <option value="detailed">Chi tiết</option>
+                <option value="tasks">Việc cần làm</option>
+              </select>
+            </label>
+            <Button onClick={handleSummarize} disabled={isSummarizing || isSavingSummary}>
+              {isSummarizing ? "Đang tóm tắt…" : preview ? "Tạo lại" : "Tạo tóm tắt"}
+            </Button>
+          </div>
+          {summaryError && <p role="alert" className="text-sm text-destructive">{summaryError}</p>}
+          {preview && (
+            <>
+              <div className="max-h-[45dvh] overflow-auto rounded-xl border p-3">
+                <NoteRenderer content={preview.summary} format="markdown" />
+              </div>
+              {!canSaveSummary && <p role="status" className="text-sm">Ghi chú đã đổi. Hãy tạo lại tóm tắt.</p>}
+              {preview.tags.some((tag) => !note.tags.includes(tag)) && (
+                <p className="break-words text-sm">Thẻ gợi ý · {preview.tags.filter((tag) => !note.tags.includes(tag)).join(", ")}</p>
+              )}
+              <DialogFooter>
+                {note.tags.length < 10 && preview.tags.some((tag) => !note.tags.includes(tag)) && (
+                  <Button variant="outline" disabled={!canSaveSummary || isSavingSummary}
+                    onClick={() => void handleSaveSummary(true)}>Thêm thẻ gợi ý</Button>
+                )}
+                <Button disabled={!canSaveSummary || isSavingSummary}
+                  onClick={() => void handleSaveSummary(false)}>Lưu tóm tắt</Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {settings.aiEnabled && usableExcerpt && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          <p className="min-w-0 flex-1 truncate">Đoạn được chọn · {usableExcerpt}</p>
+          <Button size="sm" variant="outline" onClick={() => openAiChat({
+            scope: "note", noteId: note._id, selection: usableExcerpt,
+          })}>Hỏi AI về đoạn này</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelectedExcerpt("")}>Bỏ chọn</Button>
         </div>
       )}
 
       {/* AI Assist Result Card */}
-      {assistResult && (
+      {activeAssist && (
         <div className="min-w-0 rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="flex items-center gap-2 min-w-0 font-extrabold text-sm text-[var(--animal-text)]">
               <Bot className="h-4 w-4 text-[var(--animal-primary)] shrink-0" />
-              <span className="[overflow-wrap:anywhere]">{assistResult.title}</span>
+              <span className="[overflow-wrap:anywhere]">{activeAssist.title}</span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
@@ -760,9 +994,14 @@ export default function NoteDetailPage() {
                 size="sm"
                 variant="outline"
                 aria-label="Sao chép kết quả AI"
-                onClick={() => {
-                  navigator.clipboard.writeText(assistResult.content);
-                  toast.success("Đã sao chép kết quả AI");
+                disabled={!assistMarkdown}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(assistMarkdown);
+                    toast.success("Đã sao chép kết quả AI");
+                  } catch {
+                    toast.error("Không thể sao chép kết quả AI");
+                  }
                 }}
                 className="h-11 px-3 sm:h-9"
               >
@@ -773,11 +1012,11 @@ export default function NoteDetailPage() {
                 type="button"
                 size="sm"
                 onClick={handleAppendAssistToNote}
-                disabled={updateNote.isPending}
-                className="h-11 gap-1 whitespace-nowrap sm:h-9"
+                disabled={!canSaveAssist || updateNote.isPending || isAssisting}
+                className="min-h-11 gap-1 whitespace-normal sm:min-h-9"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
-                <span>Chèn</span>
+                <span>{updateNote.isPending ? "Đang lưu…" : !requiresSeparateNote ? "Chèn và lưu" : "Lưu thành ghi chú Markdown"}</span>
               </Button>
               <Button
                 type="button"
@@ -785,13 +1024,91 @@ export default function NoteDetailPage() {
                 variant="ghost"
                 aria-label="Đóng kết quả AI"
                 className="h-11 w-11 sm:h-9 sm:w-9"
+                disabled={updateNote.isPending}
                 onClick={() => setAssistResult(null)}
               >
                 <X className="h-4 w-4" />
               </Button>
             </div>
           </div>
-          <NoteRenderer content={assistResult.content} format="markdown" className="min-w-0 [overflow-wrap:anywhere]" />
+          {activeAssist.truncated && <p className="text-sm">AI đã đọc 14.000 ký tự đầu của nguồn.</p>}
+          {isAssistStale && <p role="status" className="text-sm">Ghi chú đã thay đổi. Hãy chạy lại tác vụ trước khi chèn.</p>}
+          {assistSaveError && <p role="alert" className="text-sm text-destructive">{assistSaveError}</p>}
+          {activeAssist.diagram ? (
+            <>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid min-w-40 flex-1 gap-1 text-sm">
+                  Loại sơ đồ
+                  <select value={diagramType} onChange={(event) => setDiagramType(event.currentTarget.value)}
+                    disabled={isAssisting || updateNote.isPending} className="rounded-xl border bg-background p-2">
+                    <option value="auto">Tự chọn</option>
+                    <option value="flowchart">Luồng xử lý</option>
+                    <option value="sequence">Trình tự</option>
+                    <option value="er">Quan hệ dữ liệu</option>
+                  </select>
+                </label>
+                <Button variant="outline" disabled={isAssisting || updateNote.isPending}
+                  onClick={() => void handleAssist("to-mermaid", activeAssist.title)}>Tạo lại sơ đồ</Button>
+              </div>
+              <label className="block text-sm font-semibold" htmlFor="ai-mermaid-source">Mã Mermaid</label>
+              <textarea
+                id="ai-mermaid-source"
+                value={activeAssist.diagram.code}
+                spellCheck={false}
+                maxLength={20000}
+                disabled={updateNote.isPending}
+                onChange={(event) => {
+                  const code = event.currentTarget.value;
+                  setRenderedDiagram(null);
+                  setAssistResult({ ...activeAssist, diagram: { code, caption: activeAssist.diagram!.caption } });
+                }}
+                className="min-h-28 w-full rounded-xl border border-input bg-background p-3 font-mono text-sm"
+              />
+              <MermaidBlock code={activeAssist.diagram.code} onRendered={onDiagramRendered} />
+              {activeAssist.diagram.caption && <p className="text-sm">{activeAssist.diagram.caption}</p>}
+              {!isMermaidSourceValid && <p role="alert" className="text-sm">Chỉ để mã Mermaid thuần trong ô chỉnh sửa.</p>}
+              {requiresSeparateNote && (
+                <p className="text-sm">Lưu sơ đồ vào một ghi chú Markdown riêng để giữ định dạng của ghi chú đang mở.</p>
+              )}
+            </>
+          ) : activeAssist.items ? (
+            activeAssist.items.length ? (
+              <ul className="space-y-2">
+                {activeAssist.items.map((item) => (
+                  <li key={item}>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" disabled={updateNote.isPending} checked={selectedTasks.includes(item)}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setSelectedTasks((current) => activeAssist.items!.filter((task) =>
+                            task === item ? checked : current.includes(task)));
+                        }} />
+                      <span>{item}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm">Nội dung này chưa có việc cần làm rõ ràng.</p>
+          ) : <NoteRenderer content={activeAssist.content} format="markdown" className="min-w-0 [overflow-wrap:anywhere]" />}
+          {activeAssist.replacements?.map((proposal, index) => {
+            const start = note.content.indexOf(proposal.quote);
+            if (start < 0 || note.content.indexOf(proposal.quote, start + 1) >= 0) return null;
+            return (
+              <details key={index} className="rounded-xl border p-3">
+                <summary className="cursor-pointer text-sm font-semibold">Xem thay đổi · {proposal.label}</summary>
+                <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                  <div className="min-w-0"><p className="font-semibold">Đoạn gốc</p>
+                    <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{proposal.quote}</pre></div>
+                  <div className="min-w-0"><p className="font-semibold">Đề xuất</p>
+                    <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{proposal.replacement}</pre></div>
+                </div>
+                <Button type="button" size="sm" className="mt-2" disabled={isAssistStale || updateNote.isPending}
+                  onClick={() => void saveAssistContent(
+                    note.content.slice(0, start) + proposal.replacement + note.content.slice(start + proposal.quote.length),
+                  )}>Thay đoạn và lưu</Button>
+              </details>
+            );
+          })}
         </div>
       )}
 
@@ -956,6 +1273,15 @@ export default function NoteDetailPage() {
 
         <article
           ref={articleRef}
+          onPointerUp={() => {
+            const selection = window.getSelection();
+            const article = articleRef.current;
+            setSelectedExcerpt(
+              selection?.anchorNode && selection.focusNode &&
+              article?.contains(selection.anchorNode) && article.contains(selection.focusNode)
+                ? selection.toString().trim().slice(0, 6000) : "",
+            );
+          }}
           className={cn(
             "rounded-[24px] border-[1.5px] border-[var(--animal-border)]/70 bg-card p-5 sm:p-8 min-h-[300px] note-content",
             hasCustomColor && "border-[#4a3520]/15",
@@ -1020,6 +1346,7 @@ export default function NoteDetailPage() {
         {isCommentsVisible && (
           <div className="lg:sticky lg:top-20">
             <CommentPanel
+              key={note._id}
               mode="owner"
               comments={comments}
               ratingSummary={shareData?.ratingSummary}
@@ -1045,13 +1372,44 @@ export default function NoteDetailPage() {
               onDeleteComment={(cid) => deleteOwnerComment.mutate(cid)}
               onAiSummarizeComments={
                 settings.aiEnabled
-                  ? () => aiApi.summarizeComments(note._id)
+                  ? (scope) => aiApi.summarizeComments(note._id, scope)
                   : undefined
               }
             />
           </div>
         )}
       </div>
+
+      {settings.aiEnabled && (
+        <section className="space-y-2">
+          <Button type="button" variant="outline" disabled={isFindingRelated}
+            onClick={() => void findRelatedNotes()}>
+            {isFindingRelated ? "Đang tìm…" : "Tìm ghi chú liên quan"}
+          </Button>
+          {related?.noteId === note._id && (
+            <>
+              {!related.semanticAvailable && <p className="text-sm">Đang dùng kết quả từ khóa.</p>}
+              {related.sources.length ? (
+                <ul className="space-y-2">
+                  {related.sources.map((source) => (
+                    <li key={source.id} className="rounded-xl border p-3">
+                      <button type="button" className="font-semibold underline"
+                        onClick={() => navigate("/notes/" + source.id)}>{source.title}</button>
+                      <p className="text-xs">{source.match === "keyword" ? "Khớp từ khóa" : "Tương đồng nội dung"}</p>
+                      <p className="line-clamp-2 text-sm">{source.snippet}</p>
+                      {(note.format || "markdown") === "markdown" && !hasOpenMarkdownFence(note.content || "") && (
+                        <Button type="button" size="sm" variant="ghost"
+                          disabled={updateNote.isPending || note.content?.includes("](/notes/" + source.id + ")")}
+                          onClick={() => linkRelatedNote(source)}>Chèn liên kết</Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-sm">Chưa tìm thấy ghi chú liên quan.</p>}
+            </>
+          )}
+        </section>
+      )}
 
       {/* Backlinks pointing to this note via [[Wiki-link]] */}
       {backlinks.length > 0 && (

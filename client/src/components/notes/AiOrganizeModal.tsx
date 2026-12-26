@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FolderKanban,
   FolderPlus,
@@ -25,21 +25,36 @@ import {
   NOTES_QUERY_KEY,
   NOTE_STATS_QUERY_KEY,
   TAGS_QUERY_KEY,
+  useFolders,
+  useTags,
 } from "@/hooks";
-import type { AiOrganizePlan, AiOrganizeUndoData } from "@/types";
+import type { AiOrganizeAppliedItem, AiOrganizeError, AiOrganizePlan, AiOrganizeUndoData } from "@/types";
 
 interface AiOrganizeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  folderId?: string;
+  tag?: string;
+  selectedNoteIds?: string[];
 }
 
 export default function AiOrganizeModal({
   open,
   onOpenChange,
+  folderId, tag, selectedNoteIds,
 }: AiOrganizeModalProps) {
   const queryClient = useQueryClient();
 
-  const [onlyUncategorized, setOnlyUncategorized] = useState(true);
+  const [scope, setScope] = useState("unfiled");
+  const [scopeFolder, setScopeFolder] = useState("");
+  const [scopeTag, setScopeTag] = useState("");
+  const { data: folders } = useFolders();
+  const { data: tags } = useTags();
+  const [errors, setErrors] = useState<AiOrganizeError[]>([]);
+  const [applied, setApplied] = useState<AiOrganizeAppliedItem[]>([]);
+  const { data: history } = useQuery({
+    queryKey: ["ai-organize-history"], queryFn: aiApi.organizeHistory, enabled: open,
+  });
   const [isPlanning, setIsPlanning] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
   const [isUndoing, setIsUndoing] = useState(false);
@@ -53,14 +68,28 @@ export default function AiOrganizeModal({
     queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY });
     queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
     queryClient.invalidateQueries({ queryKey: NOTE_STATS_QUERY_KEY });
+    queryClient.invalidateQueries({ queryKey: ["ai-organize-history"] });
   };
 
   const handleGeneratePlan = async () => {
-    if (isPlanning) return;
+    if (isPlanning || isApplying || isUndoing) return;
+    if ((scope === "selected" && !selectedNoteIds?.length) ||
+        (scope === "current" && !folderId && !tag) ||
+        (scope === "folder" && !scopeFolder) || (scope === "tag" && !scopeTag)) {
+      toast.error("Hãy chọn phạm vi hoặc ghi chú cần sắp xếp.");
+      return;
+    }
     setIsPlanning(true);
-    setUndoData(null);
+    setPlan(null);
+    setErrors([]);
     try {
-      const result = await aiApi.getOrganizePlan(onlyUncategorized);
+      const result = await aiApi.getOrganizePlan({
+        onlyUncategorized: scope === "unfiled",
+        ...(scope === "current" ? { folderId, tag } : {}),
+        ...(scope === "folder" ? { folderId: scopeFolder } : {}),
+        ...(scope === "tag" ? { tag: scopeTag } : {}),
+        ...(scope === "selected" ? { noteIds: selectedNoteIds } : {}),
+      });
       setPlan(result);
       setSelectedMoveIds(result.moves.map((m) => m.noteId));
       setSelectedTagIds(result.tagUpdates.map((t) => t.noteId));
@@ -73,46 +102,38 @@ export default function AiOrganizeModal({
     }
   };
 
-  const handleApply = async () => {
-    if (!plan || isApplying) return;
+  const handleApply = async (resumeId?: string) => {
+    const operationId = resumeId || plan?.operationId;
+    if (!operationId || isApplying || isUndoing) return;
     setIsApplying(true);
     try {
-      const moveSet = new Set(selectedMoveIds);
-      const tagSet = new Set(selectedTagIds);
-      const filteredMoves = plan.moves.filter((m) => moveSet.has(m.noteId));
-      const usedTempKeys = new Set(
-        filteredMoves
-          .map((m) => m.targetFolderTempKey)
-          .filter((k): k is string => Boolean(k)),
-      );
-      const filteredPlan: AiOrganizePlan = {
-        ...plan,
-        newFolders: plan.newFolders.filter((nf) => usedTempKeys.has(nf.tempKey)),
-        moves: filteredMoves,
-        tagUpdates: plan.tagUpdates.filter((t) => tagSet.has(t.noteId)),
-      };
-
-      const res = await aiApi.applyOrganizePlan(filteredPlan);
+      const res = await aiApi.applyOrganizePlan(resumeId ? { operationId } : {
+        operationId,
+        moves: plan?.moves.filter((move) => selectedMoveIds.includes(move.noteId)),
+        tagUpdates: plan?.tagUpdates.filter((update) => selectedTagIds.includes(update.noteId)),
+      });
       setUndoData(res.undoData);
+      setPlan(null);
+      setErrors(res.errors);
+      setApplied(res.applied);
       invalidateAll();
-      toast.success(
-        `Đã sắp xếp: tạo ${res.createdFolders.length} thư mục, chuyển ${res.movedCount} ghi chú, cập nhật thẻ ${res.taggedCount} ghi chú`,
-      );
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể áp dụng kế hoạch",
-      );
+      toast.success(`Đã chuyển ${res.movedCount} ghi chú và cập nhật thẻ cho ${res.taggedCount} ghi chú`);
+    } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: ["ai-organize-history"] });
+      toast.error(error instanceof Error ? error.message : "Không thể áp dụng kế hoạch.");
     } finally {
       setIsApplying(false);
     }
   };
 
-  const handleUndo = async () => {
-    if (!undoData || isUndoing) return;
+  const handleUndo = async (target: AiOrganizeUndoData) => {
+    if (isUndoing || isApplying) return;
     setIsUndoing(true);
     try {
-      const res = await aiApi.undoOrganizePlan(undoData);
-      setUndoData(null);
+      const res = await aiApi.undoOrganizePlan(target);
+      if (undoData?.operationId === target.operationId) setUndoData(null);
+      setErrors(res.errors);
+      setApplied([]);
       invalidateAll();
       toast.success(
         `Đã hoàn tác ${res.restoredNotesCount} ghi chú và dọn ${res.deletedFoldersCount} thư mục mới`,
@@ -154,38 +175,53 @@ export default function AiOrganizeModal({
 
         {/* Scope & trigger bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOnlyUncategorized(true)}
-              aria-pressed={onlyUncategorized}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                onlyUncategorized
-                  ? "bg-[var(--animal-primary)] text-white"
-                  : "bg-card text-[var(--animal-text-body)] border border-[var(--animal-border-subtle)]"
-              }`}
-            >
-              Chưa có thư mục
-            </button>
-            <button
-              type="button"
-              onClick={() => setOnlyUncategorized(false)}
-              aria-pressed={!onlyUncategorized}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                !onlyUncategorized
-                  ? "bg-[var(--animal-primary)] text-white"
-                  : "bg-card text-[var(--animal-text-body)] border border-[var(--animal-border-subtle)]"
-              }`}
-            >
-              50 ghi chú gần đây
-            </button>
-          </div>
+          <label className="grid gap-1 text-sm">
+            Phạm vi sắp xếp
+            <select value={scope} disabled={isPlanning || isApplying || isUndoing}
+              onChange={(event) => {
+                setScope(event.currentTarget.value);
+                setPlan(null);
+              }} className="rounded-lg border bg-background p-2">
+              <option value="unfiled">Chưa có thư mục</option>
+              <option value="recent">Kho ghi chú</option>
+              {Boolean(folders?.length) && <option value="folder">Theo thư mục</option>}
+              {Boolean(tags?.length) && <option value="tag">Theo thẻ</option>}
+              {(folderId || tag) && <option value="current">Thư mục hoặc thẻ đang xem</option>}
+              {Boolean(selectedNoteIds?.length) && <option value="selected">Ghi chú đã chọn</option>}
+            </select>
+          </label>
 
+          {scope === "folder" && (
+            <label className="grid min-w-40 gap-1 text-sm">
+              Thư mục
+              <select className="rounded-lg border bg-background p-2" disabled={isPlanning || isApplying || isUndoing}
+                value={scopeFolder} onChange={(event) => {
+                  setScopeFolder(event.currentTarget.value);
+                  setPlan(null);
+                }}>
+                <option value="">Chọn thư mục</option>
+                {folders?.map((folder) => <option key={folder._id} value={folder._id}>{folder.name}</option>)}
+              </select>
+            </label>
+          )}
+          {scope === "tag" && (
+            <label className="grid min-w-40 gap-1 text-sm">
+              Thẻ
+              <select className="rounded-lg border bg-background p-2" disabled={isPlanning || isApplying || isUndoing}
+                value={scopeTag} onChange={(event) => {
+                  setScopeTag(event.currentTarget.value);
+                  setPlan(null);
+                }}>
+                <option value="">Chọn thẻ</option>
+                {tags?.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
           <Button
             type="button"
             size="sm"
             onClick={handleGeneratePlan}
-            disabled={isPlanning}
+            disabled={isPlanning || isApplying || isUndoing}
             className="gap-1.5"
           >
             <RefreshCw className={`h-4 w-4 ${isPlanning ? "animate-spin" : ""}`} />
@@ -206,7 +242,7 @@ export default function AiOrganizeModal({
               <div className="rounded-[16px] border border-[var(--animal-border-subtle)] bg-[var(--animal-primary-bg)]/70 p-3.5 text-sm text-[var(--animal-text)]">
                 <p className="font-bold">{plan.summary}</p>
                 <p className="text-xs text-[var(--animal-text-muted)] mt-1 tabular-nums">
-                  Đã quét {plan.scannedCount} ghi chú • {plan.newFolders.length}{" "}
+                  Đã quét {plan.scannedCount}/{plan.total} ghi chú • {plan.newFolders.length}{" "}
                   thư mục mới • {plan.moves.length} di chuyển •{" "}
                   {plan.tagUpdates.length} cập nhật thẻ
                 </p>
@@ -267,7 +303,7 @@ export default function AiOrganizeModal({
                               <span className="truncate">{mv.noteTitle}</span>
                               <ArrowRight className="h-3.5 w-3.5 text-[var(--animal-primary)] shrink-0" />
                               <Badge variant="secondary">
-                                {mv.targetFolderName}
+                                {mv.sourceFolderName} → {mv.targetFolderName}
                               </Badge>
                             </div>
                             {mv.reason && (
@@ -331,12 +367,55 @@ export default function AiOrganizeModal({
           )}
         </div>
 
+        {errors.length > 0 && (
+          <ul role="status" className="max-h-28 overflow-auto rounded-xl border p-3 text-sm">
+            {errors.map((error, index) => (
+              <li key={index}>{error.noteId && <a className="underline" href={"/notes/" + error.noteId}>Mở ghi chú · </a>}{error.message}</li>
+            ))}
+          </ul>
+        )}
+        {applied.length > 0 && (
+          <details className="shrink-0 rounded-xl border px-3 py-2 text-sm">
+            <summary>Kết quả theo ghi chú ({applied.length})</summary>
+            <ul className="max-h-28 space-y-1 overflow-auto py-2">
+              {applied.map((item) => <li key={item.noteId}>
+                <a className="underline" href={"/notes/" + item.noteId}>Mở ghi chú</a>
+                {" · "}{[item.changedFolder ? "Đã chuyển thư mục" : "", item.changedTags ? "Đã cập nhật thẻ" : ""].filter(Boolean).join(", ")}
+              </li>)}
+            </ul>
+          </details>
+        )}
+        {Boolean(history?.length) && (
+          <details className="shrink-0 rounded-xl border px-3 py-2 text-sm">
+            <summary>Lịch sử sắp xếp</summary>
+            <ul className="max-h-32 space-y-2 overflow-auto py-2">
+              {history?.map((entry) => (
+                <li key={entry._id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{entry.plan.summary} · {
+                    entry.status === "undone" ? "Đã hoàn tác" :
+                    entry.status === "undoing" ? "Đang hoàn tác" :
+                    entry.status === "applying" ? "Đang áp dụng" :
+                    `${entry.result?.movedCount ?? 0} di chuyển, ${entry.result?.taggedCount ?? 0} gắn thẻ`
+                  }</span>
+                  {entry.status === "applying" && (
+                    <Button type="button" size="sm" variant="outline" disabled={isUndoing || isApplying}
+                      onClick={() => void handleApply(entry._id)}>Tiếp tục áp dụng</Button>
+                  )}
+                  {(entry.status === "applied" || entry.status === "undoing") && (
+                    <Button type="button" size="sm" variant="outline" disabled={isUndoing || isApplying}
+                      onClick={() => void handleUndo({ operationId: entry._id })}>Hoàn tác</Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <DialogFooter className="gap-2 pt-2">
           {undoData && (
             <Button
               type="button"
               variant="outline"
-              onClick={handleUndo}
+              onClick={() => void handleUndo(undoData)}
               disabled={isUndoing}
               className="gap-1.5 mr-auto"
             >
@@ -354,7 +433,7 @@ export default function AiOrganizeModal({
           {plan && (selectedMoveIds.length > 0 || selectedTagIds.length > 0) && (
             <Button
               type="button"
-              onClick={handleApply}
+              onClick={() => void handleApply()}
               disabled={isApplying}
               className="gap-1.5"
             >

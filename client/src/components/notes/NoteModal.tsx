@@ -33,6 +33,8 @@ import toast from "react-hot-toast";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
@@ -68,8 +70,8 @@ import { useSettingsStore } from "@/store/settingsStore";
 import type { AiMetadataSuggestion, NoteFormat } from "@/types";
 
 const noteSchema = z.object({
-  title: z.string().min(1, "Vui lòng nhập tiêu đề").max(200),
-  content: z.string().max(100000).optional(),
+  title: z.string().trim().min(1, "Vui lòng nhập tiêu đề").max(200),
+  content: z.string().max(100000, "Ghi chú tối đa 100.000 ký tự").optional(),
   format: z.enum(["markdown", "code", "plain"]).default("markdown"),
   language: z.string().nullable().optional(),
   folderId: z.string().nullable().optional(),
@@ -79,6 +81,33 @@ const noteSchema = z.object({
 
 type NoteFormData = z.infer<typeof noteSchema>;
 type EditorMode = "write" | "preview" | "split";
+
+function splitChangedLines(original: string, formatted: string) {
+  const before = original.split("\n");
+  const after = formatted.split("\n");
+  let leading = 0;
+  while (leading < Math.min(before.length, after.length) && before[leading] === after[leading]) leading += 1;
+  let trailing = 0;
+  while (trailing < Math.min(before.length, after.length) - leading &&
+    before[before.length - trailing - 1] === after[after.length - trailing - 1]) trailing += 1;
+  const split = (lines: string[]) => [
+    lines.slice(0, leading).join("\n") + (leading ? "\n" : ""),
+    lines.slice(leading, lines.length - trailing).join("\n"),
+    (trailing ? "\n" : "") + lines.slice(lines.length - trailing).join("\n"),
+  ];
+  return { before: split(before), after: split(after) };
+}
+
+function preservedMarkdown(source: string, result: string): boolean {
+  const tokens = /^(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^ *(?:`{3,}|~{3,})[^\n]*$|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^\n$]+\$|\[\[[^\n]+?\]\]|\[[^\]\n]+\]\([^\n]+?\)|^\s*\|[^\n]+\|[ \t]*$/gm;
+  let cursor = 0;
+  for (const match of source.matchAll(tokens)) {
+    const offset = result.indexOf(match[0], cursor);
+    if (offset === -1) return false;
+    cursor = offset + match[0].length;
+  }
+  return true;
+}
 
 export default function NoteModal() {
   const queryClient = useQueryClient();
@@ -95,6 +124,20 @@ export default function NoteModal() {
   const [tagInput, setTagInput] = useState("");
   const [showTagSuggestions, setShowTagSuggestions] = useState(false);
   const [isFormatting, setIsFormatting] = useState(false);
+  const [formatPreview, setFormatPreview] = useState<{
+    original: string;
+    formatted: string;
+    format: NoteFormat;
+    start: number;
+    end: number;
+  } | null>(null);
+  const formatRequestRef = useRef<AbortController | null>(null);
+  const metadataRequestRef = useRef<AbortController | null>(null);
+  const saveVersion = useRef<string | undefined>(undefined);
+  const saveLock = useRef(false);
+  const editorSession = useRef(0);
+  const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [isSuggestingMeta, setIsSuggestingMeta] = useState(false);
   const [aiSuggestion, setAiSuggestion] = useState<AiMetadataSuggestion | null>(
     null,
@@ -173,27 +216,35 @@ export default function NoteModal() {
       mode !== "edit" ||
       !note ||
       !settings.autoSave ||
-      !isDirty
+      !isDirty || isSubmitting || saveError !== ""
     ) {
       return;
     }
 
     const delay = Math.max(30000, settings.autoSaveDelay || 30000);
     autoSaveTimerRef.current = setTimeout(async () => {
-      const current = getValues();
-      if (!current.title.trim()) return;
-
+      const current = noteSchema.safeParse(getValues());
+      if (!current.success || saveLock.current || !navigator.onLine) return;
+      const session = editorSession.current;
+      saveLock.current = true;
+      setIsAutoSaving(true);
       try {
-        await noteApi.update(note._id, {
-          title: current.title,
-          content: current.content,
-          format: current.format,
-          language: current.format === "code" ? current.language || null : null,
-          folderId: current.folderId || null,
-          tags: current.tags,
-          color: current.color || undefined,
+        const saved = await noteApi.update(note._id, {
+          expectedUpdatedAt: saveVersion.current,
+          title: current.data.title,
+          content: current.data.content,
+          format: current.data.format,
+          language: current.data.format === "code" ? current.data.language || null : null,
+          folderId: current.data.folderId || null,
+          tags: current.data.tags,
+          color: current.data.color || undefined,
         });
-        reset(current, { keepValues: true });
+        if (session !== editorSession.current) return;
+        saveVersion.current = saved.updatedAt;
+        const latest = noteSchema.safeParse(getValues());
+        if (latest.success && JSON.stringify(latest.data) === JSON.stringify(current.data)) {
+          reset(current.data, { keepValues: true });
+        }
         queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY });
         queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY });
         queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY });
@@ -203,8 +254,14 @@ export default function NoteModal() {
           minute: "2-digit",
         });
         setAutoSaveLabel(`Đã tự động lưu lúc ${now}`);
-      } catch {
-        // Silent failure on auto-save
+      } catch (error) {
+        if (session === editorSession.current) {
+          setAutoSaveLabel(null);
+          setSaveError(error instanceof Error ? error.message : "Không thể tự động lưu bản nháp.");
+        }
+      } finally {
+        saveLock.current = false;
+        if (session === editorSession.current) setIsAutoSaving(false);
       }
     }, delay);
 
@@ -221,6 +278,8 @@ export default function NoteModal() {
     settings.autoSave,
     settings.autoSaveDelay,
     isDirty,
+    isSubmitting,
+    saveError,
     watchedTitle,
     watchedContent,
     watchedFormat,
@@ -292,6 +351,13 @@ export default function NoteModal() {
   };
 
   useEffect(() => {
+    editorSession.current += 1;
+    saveVersion.current = note?.updatedAt;
+    setFormatPreview(null);
+    setIsFormatting(false);
+    setIsSuggestingMeta(false);
+    setIsAutoSaving(false);
+    setSaveError("");
     if (isOpen) {
       setAutoSaveLabel(null);
       setAiSuggestion(null);
@@ -325,9 +391,20 @@ export default function NoteModal() {
         });
       }
     }
+    return () => {
+      formatRequestRef.current?.abort();
+      formatRequestRef.current = null;
+      metadataRequestRef.current?.abort();
+      metadataRequestRef.current = null;
+      editorSession.current += 1;
+    };
   }, [isOpen, mode, note, folderId, draft, reset]);
 
   const onSubmit = async (data: NoteFormData) => {
+    if (saveLock.current) return;
+    saveLock.current = true;
+    const session = editorSession.current;
+    setSaveError("");
     try {
       const payload = {
         ...data,
@@ -338,14 +415,18 @@ export default function NoteModal() {
       if (mode === "edit" && note) {
         await updateNote.mutateAsync({
           id: note._id,
-          data: payload,
+          data: { ...payload, expectedUpdatedAt: navigator.onLine ? saveVersion.current : undefined },
         });
       } else {
         await createNote.mutateAsync(payload);
       }
-      closeModal();
-    } catch {
-      // Error handled by mutation toast
+      if (session === editorSession.current) closeModal();
+    } catch (error) {
+      if (session === editorSession.current) {
+        setSaveError(error instanceof Error ? error.message : "Không thể lưu ghi chú.");
+      }
+    } finally {
+      saveLock.current = false;
     }
   };
 
@@ -458,52 +539,106 @@ export default function NoteModal() {
     );
   };
 
-  const handleAiFormat = async () => {
-    if (!watchedContent.trim() || isFormatting) return;
+  const handleAiFormat = async (action = "format") => {
+    const original = getValues("content") || "";
+    const format = getValues("format");
+    if (!original.trim() || format === "code" || formatRequestRef.current) return;
+
+    const textarea = textareaRef.current;
+    const hasSelection = textarea && textarea.selectionStart < textarea.selectionEnd;
+    const start = hasSelection ? textarea.selectionStart : 0;
+    const end = hasSelection ? textarea.selectionEnd : original.length;
+    const selected = original.slice(start, end);
+    if (!selected.trim()) return;
+    const request = new AbortController();
+    formatRequestRef.current = request;
     setIsFormatting(true);
     try {
-      const res: any = await aiApi.formatText(watchedContent);
-      if (res?.success && res?.data?.formattedContent) {
-        setValue("content", res.data.formattedContent, { shouldDirty: true });
-        toast.success("Đã định dạng nội dung bằng AI");
-      } else {
-        toast.error("Không thể định dạng nội dung");
+      const res = await aiApi.formatText(selected, request.signal, action, format);
+      if (request.signal.aborted) return;
+      const formatted = res.data?.formattedContent;
+      if (!res.success || typeof formatted !== "string" || !formatted.trim()) {
+        throw new Error("AI không trả về nội dung định dạng. Vui lòng thử lại.");
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Lỗi kết nối trợ lý AI");
+      const next = original.slice(0, start) + formatted + original.slice(end);
+      if (format === "markdown" && !preservedMarkdown(original, next)) {
+        throw new Error("Đề xuất đã đổi mã nguồn, công thức, bảng hoặc liên kết. Bản nháp vẫn còn nguyên.");
+      }
+      if (!noteSchema.shape.content.safeParse(next).success) {
+        throw new Error("Bản định dạng vượt giới hạn độ dài của ghi chú.");
+      }
+      if (formatted === selected) {
+        toast("AI không đề xuất thay đổi nội dung.");
+        return;
+      }
+      setFormatPreview({ original, formatted, format, start, end });
+    } catch (error) {
+      if (!request.signal.aborted) {
+        toast.error(error instanceof Error ? error.message : "Lỗi kết nối trợ lý AI");
+      }
     } finally {
-      setIsFormatting(false);
+      if (formatRequestRef.current === request) {
+        formatRequestRef.current = null;
+        setIsFormatting(false);
+      }
     }
+  };
+
+  const formatComparison = useMemo(() => formatPreview && splitChangedLines(
+    formatPreview.original.slice(formatPreview.start, formatPreview.end), formatPreview.formatted,
+  ), [formatPreview]);
+
+  const isFormatPreviewStale = Boolean(formatPreview && (
+    watchedContent !== formatPreview.original || watchedFormat !== formatPreview.format
+  ));
+
+  const handleApplyAiFormat = () => {
+    if (!formatPreview || (getValues("content") || "") !== formatPreview.original ||
+        getValues("format") !== formatPreview.format) return;
+    const { original, start, end, formatted } = formatPreview;
+    setValue("content", original.slice(0, start) + formatted + original.slice(end), {
+      shouldDirty: true, shouldValidate: true,
+    });
+    setFormatPreview(null);
+    toast.success("Đã áp dụng định dạng vào bản nháp");
   };
 
   const handleSuggestMetadata = async () => {
     if ((!watchedTitle.trim() && !watchedContent.trim()) || isSuggestingMeta) {
       return;
     }
+    const request = new AbortController();
+    metadataRequestRef.current = request;
     setIsSuggestingMeta(true);
+    const { title, content } = getValues();
     try {
-      const suggestion = await aiApi.suggestMetadata({
-        title: watchedTitle,
-        content: watchedContent,
-      });
+      const suggestion = await aiApi.suggestMetadata({ title, content }, request.signal);
+      if (request.signal.aborted) return;
+      if (getValues("title") !== title || getValues("content") !== content) {
+        toast("Bản nháp đã thay đổi. Hãy yêu cầu gợi ý lại.");
+        return;
+      }
       setAiSuggestion(suggestion);
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Không thể lấy gợi ý AI",
-      );
+    } catch (error) {
+      if (!request.signal.aborted) toast.error(error instanceof Error ? error.message : "Không thể lấy gợi ý AI");
     } finally {
-      setIsSuggestingMeta(false);
+      if (metadataRequestRef.current === request) {
+        metadataRequestRef.current = null;
+        setIsSuggestingMeta(false);
+      }
     }
   };
 
   const handleCreateSuggestedFolder = async () => {
-    if (!aiSuggestion?.suggestedNewFolder) return;
+    if (!aiSuggestion?.suggestedNewFolder || createFolder.isPending) return;
+    const session = editorSession.current;
     try {
       const created = await createFolder.mutateAsync({
         name: aiSuggestion.suggestedNewFolder.name,
         color: aiSuggestion.suggestedNewFolder.color,
         icon: aiSuggestion.suggestedNewFolder.icon,
       });
+      if (session !== editorSession.current) return;
       setValue("folderId", created._id, { shouldDirty: true });
       setAiSuggestion((prev) =>
         prev
@@ -647,14 +782,20 @@ export default function NoteModal() {
             shortLabel: "AI Format",
             icon: FileCode2,
             disabled: isFormatting || !watchedContent.trim(),
-            onSelect: handleAiFormat,
+            onSelect: () => void handleAiFormat(),
           },
+          { id: "ai-clarify", label: "Viết rõ hơn", shortLabel: "Viết rõ", icon: Pencil,
+            disabled: !watchedContent.trim(), onSelect: () => void handleAiFormat("clarify") },
+          { id: "ai-shorten", label: "Rút gọn", icon: FileText,
+            disabled: !watchedContent.trim(), onSelect: () => void handleAiFormat("shorten") },
+          { id: "ai-handoff", label: "Viết thành tài liệu bàn giao", shortLabel: "Bàn giao", icon: FileText,
+            disabled: !watchedContent.trim(), onSelect: () => void handleAiFormat("handoff") },
         ]
       : []),
   ];
 
   return (
-    <Dialog open={isOpen} onOpenChange={closeModal}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !isSubmitting) closeModal(); }}>
       <DialogContent
         className={cn(
           "w-[calc(100vw-0.75rem)] sm:w-full h-[92dvh] sm:h-[min(88dvh,780px)] max-h-[94dvh] flex flex-col p-3.5 sm:p-6 gap-3 overflow-y-auto transition-[max-width] duration-200 motion-reduce:transition-none",
@@ -671,6 +812,7 @@ export default function NoteModal() {
             {/* Compact 1-icon Format Donut */}
             <DonutMenu
               items={formatDonutItems}
+              disabled={isSubmitting}
               title="Định dạng"
               triggerIcon={currentFormatMeta.icon}
               triggerLabel={currentFormatMeta.shortLabel}
@@ -735,6 +877,7 @@ export default function NoteModal() {
           onSubmit={handleSubmit(onSubmit)}
           className="flex-1 flex flex-col min-h-0 gap-3"
         >
+          <fieldset disabled={isSubmitting} className="contents">
           {/* Unified Spacious Writing Canvas */}
           <div
             className={cn(
@@ -957,60 +1100,21 @@ export default function NoteModal() {
               </span>
 
               {settings.aiEnabled && (
-                <div className="flex items-center gap-1">
-                  <div className="sm:hidden">
-                    <DonutMenu
-                      items={aiFooterDonutItems}
-                      title="Trợ lý AI"
-                      triggerIcon={Bot}
-                      triggerLabel="AI"
-                      disabled={isSuggestingMeta || isFormatting}
-                      ariaLabel="Trợ lý AI — nhấn giữ để gợi ý thẻ hoặc format"
-                      triggerVariant="ghost"
-                      triggerSize="sm"
-                      triggerClassName={cn(
-                        "h-7 px-2 [&_span]:inline",
-                        watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
-                      )}
-                    />
-                  </div>
-                  <div className="hidden sm:flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={
-                        isSuggestingMeta ||
-                        (!watchedTitle.trim() && !watchedContent.trim())
-                      }
-                      onClick={handleSuggestMetadata}
-                      className={cn(
-                        "h-7 px-2.5 gap-1 text-xs",
-                        watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
-                      )}
-                    >
-                      <Bot className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
-                      {isSuggestingMeta ? "Đang gợi ý..." : "AI Gợi ý"}
-                    </Button>
-
-                    {watchedFormat !== "code" && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={isFormatting || !watchedContent.trim()}
-                        onClick={handleAiFormat}
-                        className={cn(
-                          "h-7 px-2.5 gap-1 text-xs",
-                          watchedColor && "text-[#4a3520] hover:bg-[#4a3520]/10",
-                        )}
-                      >
-                        <FileCode2 className="h-3.5 w-3.5 text-[var(--animal-primary-active)]" />
-                        {isFormatting ? "Đang sửa..." : "AI Format"}
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                <DonutMenu
+                  items={aiFooterDonutItems}
+                  title="Trợ lý AI"
+                  triggerIcon={Bot}
+                  triggerLabel="AI"
+                  labelBreakpoint="always"
+                  disabled={isSuggestingMeta || isFormatting}
+                  ariaLabel="Trợ lý AI"
+                  triggerVariant="secondary"
+                  triggerSize="sm"
+                  triggerClassName="min-h-11 px-3 sm:min-h-9"
+                />
+              )}
+              {isFormatting && (
+                <span role="status" className="sr-only">AI đang định dạng nội dung</span>
               )}
             </div>
           </div>
@@ -1070,7 +1174,16 @@ export default function NoteModal() {
                     </button>
                   ))}
 
+                {aiSuggestion.format !== watchedFormat && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => {
+                    setValue("format", aiSuggestion.format, { shouldDirty: true });
+                    if (aiSuggestion.format === "code" && CODE_LANGUAGES.some((language) => language.value === aiSuggestion.language)) {
+                      setValue("language", aiSuggestion.language, { shouldDirty: true });
+                    }
+                  }}>Định dạng · {aiSuggestion.format}</Button>
+                )}
                 {aiSuggestion.recommendedFolderId &&
+                  folders?.some((folder) => folder._id === aiSuggestion.recommendedFolderId) &&
                   aiSuggestion.recommendedFolderId !== watchedFolderId && (
                     <button
                       type="button"
@@ -1259,28 +1372,75 @@ export default function NoteModal() {
             )}
           </div>
 
+          {(saveError || errors.content?.message || errors.title?.message) && (
+            <p role="alert" className="shrink-0 text-sm text-destructive">
+              {saveError || errors.content?.message || errors.title?.message}
+            </p>
+          )}
           <div className="shrink-0 flex flex-nowrap items-center justify-end gap-2.5 pt-1 select-none">
             <Button
               type="button"
               variant="outline"
               onClick={closeModal}
+              disabled={isSubmitting}
               className="flex-1 sm:flex-initial"
             >
               Hủy
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isAutoSaving}
               className="flex-1 sm:flex-initial"
             >
-              {isSubmitting
+              {isSubmitting || isAutoSaving
                 ? "Đang lưu..."
                 : mode === "edit"
                   ? "Cập nhật"
                   : "Tạo mới"}
             </Button>
           </div>
+          </fieldset>
         </form>
+
+        <Dialog open={Boolean(formatPreview)} onOpenChange={(open) => {
+          if (!open) setFormatPreview(null);
+        }}>
+          <DialogContent className="flex max-w-4xl flex-col gap-4 overflow-hidden">
+            <DialogHeader>
+              <DialogTitle>Xem trước định dạng AI</DialogTitle>
+              <DialogDescription>
+                So sánh nội dung AI đề xuất với bản nháp trước khi áp dụng.
+              </DialogDescription>
+            </DialogHeader>
+            {formatComparison && (
+              <div className="min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain rounded-xl border border-[var(--animal-border)] sm:max-h-[60dvh]">
+                <div className="grid min-w-0 divide-y divide-[var(--animal-border)] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                  <section className="min-w-0 space-y-2 bg-[var(--animal-bg-secondary)]/60 p-3 sm:p-4">
+                    <h3 className="text-sm font-semibold">Nội dung gốc</h3>
+                    <pre className="whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]">{formatComparison.before[0]}<mark className="bg-red-500/15 text-inherit">{formatComparison.before[1]}</mark>{formatComparison.before[2]}</pre>
+                  </section>
+                  <section className="min-w-0 space-y-2 p-3 sm:p-4">
+                    <h3 className="text-sm font-semibold">Đề xuất của AI</h3>
+                    <pre className="whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]">{formatComparison.after[0]}<mark className="bg-emerald-500/20 text-inherit">{formatComparison.after[1]}</mark>{formatComparison.after[2]}</pre>
+                  </section>
+                </div>
+              </div>
+            )}
+            {isFormatPreviewStale && (
+              <p role="status" className="text-sm text-[var(--animal-text-body)]">
+                Bản nháp đã thay đổi. Hãy đóng bản xem trước và chạy lại AI Format.
+              </p>
+            )}
+            <DialogFooter className="shrink-0">
+              <Button type="button" variant="outline" onClick={() => setFormatPreview(null)}>
+                Bỏ đề xuất
+              </Button>
+              <Button type="button" disabled={isFormatPreviewStale || isSubmitting} onClick={handleApplyAiFormat}>
+                Áp dụng vào bản nháp
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

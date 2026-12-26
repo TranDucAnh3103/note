@@ -74,6 +74,7 @@ exports.getNoteById = async (req, res, next) => {
 exports.createNote = async (req, res, next) => {
   try {
     const noteData = { ...req.body, userId: req.user._id.toString() };
+    delete noteData.aiOrganizeStamp;
     const note = await noteService.create(noteData);
     
     // Background vector processing & chunk index refresh
@@ -90,8 +91,15 @@ exports.createNote = async (req, res, next) => {
 
 exports.updateNote = async (req, res, next) => {
   try {
-    const note = await noteService.update(req.params.id, req.user._id.toString(), req.body);
-    if (!note) return sendError(res, 'Note not found', 404);
+    const userId = req.user._id.toString();
+    const { expectedUpdatedAt, ...changes } = req.body;
+    const note = await noteService.update(req.params.id, userId, changes, expectedUpdatedAt);
+    if (!note) {
+      if (expectedUpdatedAt && await noteService.getById(req.params.id, userId)) {
+        return sendError(res, 'Ghi chú đã thay đổi. Hãy kiểm tra phiên bản mới trước khi lưu lại.', 409);
+      }
+      return sendError(res, 'Không tìm thấy ghi chú.', 404);
+    }
     
     // Background vector processing & chunk index refresh
     embeddingService.processAndStoreNote(note).catch(err => 

@@ -449,14 +449,17 @@ exports.updateMe = asyncHandler(async (req, res, next) => {
       }
     }
 
+    const provider = aiConfig.provider || user.aiConfig?.provider || 'default';
+    const sameEndpoint = provider === (user.aiConfig?.provider || 'default') &&
+      normalizedBaseUrl === (user.aiConfig?.baseUrl || '');
     const nextApiKey = aiConfig.clearApiKey
       ? ''
       : typeof aiConfig.apiKey === 'string' && aiConfig.apiKey.trim()
         ? aiConfig.apiKey.trim()
-        : user.aiConfig?.apiKey || '';
+        : sameEndpoint ? user.aiConfig?.apiKey || '' : '';
 
     user.aiConfig = {
-      provider: aiConfig.provider || user.aiConfig?.provider || 'default',
+      provider,
       baseUrl: normalizedBaseUrl,
       apiKey: nextApiKey,
       model:

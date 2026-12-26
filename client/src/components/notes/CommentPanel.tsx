@@ -20,6 +20,7 @@ import {
 import { Button, Input, Badge } from "@/components/ui";
 import type {
   AiCommentSummary,
+  AiCommentScope,
   CommentAnchor,
   NoteCommentItem,
   RatingSummary,
@@ -55,7 +56,7 @@ interface CommentPanelProps {
   onUpdateStatus?: (commentId: string, status: "open" | "resolved") => void;
   onDeleteComment?: (commentId: string) => void;
   onEditGuestComment?: (commentId: string, content: string) => Promise<void>;
-  onAiSummarizeComments?: () => Promise<AiCommentSummary | null>;
+  onAiSummarizeComments?: (scope: AiCommentScope) => Promise<AiCommentSummary | null>;
 }
 
 const REACTION_ITEMS: Array<{
@@ -103,6 +104,8 @@ export default function CommentPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
 
+  const [summaryScope, setSummaryScope] = useState<AiCommentScope>("open");
+  const [summaryError, setSummaryError] = useState("");
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [aiSummary, setAiSummary] = useState<AiCommentSummary | null>(null);
 
@@ -184,9 +187,12 @@ export default function CommentPanel({
   const handleRunSummary = async () => {
     if (!onAiSummarizeComments || isSummarizing) return;
     setIsSummarizing(true);
+    setSummaryError("");
     try {
-      const res = await onAiSummarizeComments();
+      const res = await onAiSummarizeComments(summaryScope);
       if (res) setAiSummary(res);
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : "Không thể tổng hợp góp ý.");
     } finally {
       setIsSummarizing(false);
     }
@@ -238,6 +244,21 @@ export default function CommentPanel({
       {/* Owner AI Summary Trigger */}
       {mode === "owner" && onAiSummarizeComments && rootComments.length > 0 && (
         <div className="space-y-2.5">
+          <label className="flex items-center gap-2 text-sm">
+            Phạm vi
+            <select className="min-w-0 flex-1 rounded-lg border bg-background p-2"
+              value={summaryScope} disabled={isSummarizing}
+              onChange={(event) => {
+                setSummaryScope(event.currentTarget.value as AiCommentScope);
+                setAiSummary(null);
+                setSummaryError("");
+              }}>
+              <option value="open">Đang mở</option>
+              <option value="recent">Gần đây</option>
+              <option value="all">Toàn bộ</option>
+            </select>
+          </label>
+          {summaryError && <p role="alert" className="text-sm text-destructive">{summaryError}</p>}
           <Button
             type="button"
             variant="outline"
@@ -259,6 +280,7 @@ export default function CommentPanel({
               <p className="font-bold text-[var(--animal-text)]">
                 {aiSummary.summary}
               </p>
+              <p>Đã đọc {aiSummary.scannedCount}/{aiSummary.total} góp ý.</p>
               {aiSummary.highlights.length > 0 && (
                 <div>
                   <p className="font-bold text-[var(--animal-text-muted)]">
@@ -271,17 +293,29 @@ export default function CommentPanel({
                   </ul>
                 </div>
               )}
-              {aiSummary.actionItems.length > 0 && (
+              {aiSummary.actionDetails.length > 0 && (
                 <div>
                   <p className="font-bold text-[var(--animal-text-muted)]">
                     Cần xem xét chỉnh sửa:
                   </p>
                   <ul className="list-disc pl-4 space-y-0.5 text-[var(--animal-text-body)]">
-                    {aiSummary.actionItems.map((a, i) => (
-                      <li key={i}>{a}</li>
+                    {aiSummary.actionDetails.map((item, index) => (
+                      <li key={index}>
+                        {item.text}
+                        {item.commentIds.map((commentId, sourceIndex) => (
+                          <button key={commentId} type="button" className="ml-2 underline"
+                            onClick={() => onSelectComment?.(commentId)}>Góp ý {sourceIndex + 1}</button>
+                        ))}
+                      </li>
                     ))}
                   </ul>
                 </div>
+              )}
+              {aiSummary.suggestedEdits && (
+                <details>
+                  <summary className="cursor-pointer font-semibold">Đề xuất nội dung chỉnh sửa</summary>
+                  <p className="whitespace-pre-wrap break-words">{aiSummary.suggestedEdits}</p>
+                </details>
               )}
             </div>
           )}

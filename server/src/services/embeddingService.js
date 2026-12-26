@@ -12,6 +12,7 @@ const generateEmbedding = async (text) => {
         input: text,
       },
       {
+        timeout: 10000,
         headers: {
           'Authorization': `Bearer ${config.openrouter.embedKey}`,
           'Content-Type': 'application/json',
@@ -59,43 +60,52 @@ const chunkText = (text, maxLength = 1000) => {
 
 // Save chunks and embeddings to pgvector
 const processAndStoreNote = async (note) => {
-  if (!note || !note.content) return;
-  
+  if (!note || !config.supabase.host || !config.openrouter.embedKey) return;
+  const noteId = String(note._id);
+  const userId = String(note.userId);
+  const version = note.updatedAt ? new Date(note.updatedAt).toISOString() : '';
+  const chunks = chunkText(String(note.content || '')).filter((chunk) => chunk.length >= 10);
+  const rows = [];
+  for (const chunk of chunks) {
+    rows.push({ chunk, vector: `[${(await generateEmbedding(chunk)).join(',')}]` });
+  }
+
   const client = await pool.connect();
   try {
-    // Delete existing embeddings for this note
-    await client.query('DELETE FROM note_embeddings WHERE note_id = $1', [note._id.toString()]);
-    
-    const chunks = chunkText(note.content);
-    
-    for (const chunk of chunks) {
-      if (chunk.length < 10) continue; // Skip very small chunks
-      
-      const embedding = await generateEmbedding(chunk);
-      
-      // Store in pgvector
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [noteId]);
+    const latest = await client.query(
+      "SELECT max(metadata->>'sourceUpdatedAt') AS version FROM note_embeddings WHERE note_id = $1 AND user_id = $2",
+      [noteId, userId],
+    );
+    if (latest.rows[0]?.version && latest.rows[0].version > version) {
+      await client.query('ROLLBACK');
+      return;
+    }
+    await client.query('DELETE FROM note_embeddings WHERE note_id = $1 AND user_id = $2', [noteId, userId]);
+    for (const row of rows) {
       await client.query(
-        `INSERT INTO note_embeddings (note_id, user_id, content_chunk, embedding, metadata)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [
-          note._id.toString(),
-          note.userId.toString(),
-          chunk,
-          `[${embedding.join(',')}]`,
-          JSON.stringify({ title: note.title, tags: note.tags || [] })
-        ]
+        'INSERT INTO note_embeddings (note_id, user_id, content_chunk, embedding, metadata) VALUES ($1, $2, $3, $4, $5)',
+        [noteId, userId, row.chunk, row.vector, JSON.stringify({
+          title: note.title, tags: note.tags || [], sourceUpdatedAt: version,
+        })],
       );
     }
-    
+    await client.query('COMMIT');
   } catch (error) {
-    console.error('Error storing note embedding:', error);
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }
 };
 
 // Search similar notes
-const searchSimilarNotes = async (userId, query, limit = 5) => {
+const searchSimilarNotes = async (userId, query, limit = 5, { throwOnError = false } = {}) => {
+  if (!config.supabase.host || !config.openrouter.embedKey) {
+    if (throwOnError) throw new Error('Chưa cấu hình tìm kiếm ngữ nghĩa.');
+    return [];
+  }
   const client = await pool.connect();
   try {
     const queryEmbedding = await generateEmbedding(query);
@@ -116,7 +126,8 @@ const searchSimilarNotes = async (userId, query, limit = 5) => {
     
     return result.rows;
   } catch (error) {
-    console.error('Error searching similar notes:', error);
+    console.error('Error searching similar notes:', error.message);
+    if (throwOnError) throw error;
     return [];
   } finally {
     client.release();

@@ -41,7 +41,7 @@ test('Đợt 1-2: sanitize preserves Markdown/LaTeX/Code while stripping HTML sc
   });
 
   assert.equal(nextCalled, true);
-  assert.equal(req.body.title, 'Note &amp; Test');
+  assert.equal(req.body.title, 'Note & Test');
   assert.equal(req.body.content, rawContent);
   assert.equal('$where' in req.body, false);
   assert.equal(req.query.search, 'hello');

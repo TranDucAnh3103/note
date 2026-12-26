@@ -97,6 +97,7 @@ export interface CreateNoteInput {
 }
 
 export interface UpdateNoteInput {
+  expectedUpdatedAt?: string;
   title?: string;
   content?: string;
   format?: NoteFormat;
@@ -177,6 +178,7 @@ export interface AiSmartCapturePreview {
   folderId: string | null;
   newFolder: AiProposedFolder | null;
   summary: string;
+  analyzedLength?: number;
 }
 
 export interface AiOrganizeNewFolder {
@@ -190,6 +192,7 @@ export interface AiOrganizeNewFolder {
 export interface AiOrganizeMove {
   noteId: string;
   noteTitle: string;
+  sourceFolderName: string;
   targetFolderId: string | null;
   targetFolderTempKey: string | null;
   targetFolderName: string;
@@ -210,29 +213,73 @@ export interface AiOrganizePlan {
   tagUpdates: AiOrganizeTagUpdate[];
   similarGroups: Array<{ topic: string; noteIds: string[]; titles: string[] }>;
   scannedCount: number;
+  total: number;
+  operationId: string | null;
 }
 
 export interface AiOrganizeUndoData {
-  createdFolderIds: string[];
-  previousNotes: Array<{
-    noteId: string;
-    folderId: string | null;
-    tags: string[];
-  }>;
+  operationId: string;
 }
+
+export interface AiOrganizeError {
+  noteId?: string;
+  message: string;
+}
+
+export interface AiOrganizeAppliedItem {
+  noteId: string;
+  changedFolder: boolean;
+  changedTags: boolean;
+}
+
+export interface AiOrganizeHistoryItem {
+  _id: string;
+  status: "applying" | "applied" | "undoing" | "undone";
+  leaseUntil?: string;
+  plan: { summary: string };
+  result?: { movedCount: number; taggedCount: number };
+}
+
+export type AiCommentScope = "open" | "recent" | "all";
 
 export interface AiCommentSummary {
   summary: string;
   highlights: string[];
   actionItems: string[];
   suggestedEdits: string;
+  actionDetails: Array<{ text: string; commentIds: string[] }>;
+  scannedCount: number;
+  total: number;
 }
 
 export type AiAssistAction =
   | "explain-code"
   | "optimize-code"
   | "to-mermaid"
-  | "extract-checklist";
+  | "extract-checklist"
+  | "improve-note";
+
+export interface AiAssistResult {
+  action: AiAssistAction;
+  result: string;
+  diagram?: { code: string; caption: string };
+  truncated?: boolean;
+  items?: string[];
+  replacements?: Array<{ quote: string; replacement: string; label: string }>;
+}
+
+export interface AiChatContext {
+  scope: "free" | "note" | "library";
+  noteId?: string;
+  selection?: string;
+}
+
+export interface AiNoteSource {
+  id: string;
+  title: string;
+  snippet: string;
+  match: "keyword" | "semantic";
+}
 
 export interface AiChatActionChip {
   tool: string;
@@ -246,6 +293,7 @@ export interface AiChatProposal {
     title: string;
     fields: Record<string, string | number | boolean | string[] | null>;
     folderName?: string | null;
+    before?: Record<string, string | number | boolean | string[] | null>;
   }[];
 }
 

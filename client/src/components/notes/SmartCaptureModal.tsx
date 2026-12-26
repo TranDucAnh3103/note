@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Bot, FolderPlus, FolderOpen, Tag, Check, RotateCcw } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -11,7 +12,7 @@ import {
 import { Button, Input, Label, Badge, Select } from "@/components/ui";
 import NoteRenderer from "./NoteRenderer";
 import { aiApi } from "@/api/ai";
-import { useCreateFolder, useCreateNote, useFolders } from "@/hooks";
+import { FOLDERS_QUERY_KEY, NOTES_QUERY_KEY, TAGS_QUERY_KEY, useFolders } from "@/hooks";
 import type { AiSmartCapturePreview, NoteFormat } from "@/types";
 import { CODE_LANGUAGES } from "@/utils/markdown";
 
@@ -25,8 +26,11 @@ export default function SmartCaptureModal({
   onOpenChange,
 }: SmartCaptureModalProps) {
   const { data: folders } = useFolders();
-  const createFolder = useCreateFolder();
-  const createNote = useCreateNote();
+  const queryClient = useQueryClient();
+  const saveRef = useRef<string | null>(null);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveSummary, setSaveSummary] = useState(false);
 
   const [rawText, setRawText] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -37,10 +41,12 @@ export default function SmartCaptureModal({
   const handleAnalyze = async () => {
     if (!rawText.trim() || isAnalyzing) return;
     setIsAnalyzing(true);
+    setSaveError("");
     try {
       const res = await aiApi.smartCapture({ rawText, autoCreate: false });
       setPreview(res.preview);
-      setCreateProposedFolder(Boolean(res.preview.newFolder));
+      setSaveSummary(false);
+      setCreateProposedFolder(false);
     } catch (err: unknown) {
       toast.error(
         err instanceof Error ? err.message : "Không thể phân tích nội dung",
@@ -51,36 +57,38 @@ export default function SmartCaptureModal({
   };
 
   const handleSave = async () => {
-    if (!preview || isSaving) return;
+    if (!preview || savingRef.current) return;
+    savingRef.current = true;
     setIsSaving(true);
+    setSaveError("");
     try {
-      let targetFolderId = preview.folderId || null;
-      if (!targetFolderId && createProposedFolder && preview.newFolder?.name) {
-        const createdFolder = await createFolder.mutateAsync({
-          name: preview.newFolder.name,
-          color: preview.newFolder.color,
-          icon: preview.newFolder.icon,
-        });
-        targetFolderId = createdFolder._id;
+      saveRef.current ??= Array.from(crypto.getRandomValues(new Uint8Array(12)),
+        (byte) => byte.toString(16).padStart(2, "0")).join("");
+      await aiApi.saveCapture(saveRef.current, { ...preview, summary: saveSummary ? preview.summary : "" }, createProposedFolder);
+      for (const queryKey of [NOTES_QUERY_KEY, FOLDERS_QUERY_KEY, TAGS_QUERY_KEY]) {
+        void queryClient.invalidateQueries({ queryKey });
       }
-
-      await createNote.mutateAsync({
-        title: preview.title || "Ghi chú mới",
-        content: preview.content,
-        format: preview.format,
-        language: preview.format === "code" ? preview.language : null,
-        tags: preview.tags,
-        folderId: targetFolderId,
-      });
-
+      saveRef.current = null;
       setRawText("");
       setPreview(null);
+      toast.success("Đã lưu ghi chú");
       onOpenChange(false);
-    } catch {
-      // Handled by mutation toast
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Không thể lưu ghi chú. Có thể thử lại.");
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
+  };
+
+  const useOriginal = () => {
+    setSaveError("");
+    setSaveSummary(false);
+    setCreateProposedFolder(false);
+    setPreview({
+      title: preview?.title || "Ghi chú nhanh", content: rawText, format: "plain",
+      language: null, tags: [], folderId: null, newFolder: null, summary: "",
+    });
   };
 
   const handleReset = () => {
@@ -88,7 +96,7 @@ export default function SmartCaptureModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!isSaving) onOpenChange(nextOpen); }}>
       <DialogContent className="w-[calc(100vw-0.75rem)] max-w-3xl max-h-[90dvh] flex flex-col p-4 sm:p-6 gap-3">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -114,7 +122,9 @@ export default function SmartCaptureModal({
               placeholder="Dán nội dung của bạn vào đây..."
               className="w-full min-h-[240px] flex-1 rounded-[20px] border-2 border-[var(--animal-border)] bg-[var(--animal-bg-input)] p-4 text-base sm:text-sm text-[var(--animal-text)] placeholder:text-[var(--animal-text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-focus-yellow)] note-content"
             />
+            <p className="text-xs">{rawText.length.toLocaleString("vi-VN")} / 100.000 ký tự</p>
             <DialogFooter className="gap-2">
+              <Button variant="outline" disabled={!rawText.trim() || isAnalyzing} onClick={useOriginal}>Dùng nguyên văn</Button>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
                 Hủy
               </Button>
@@ -136,6 +146,8 @@ export default function SmartCaptureModal({
                 <Input
                   id="sc-title"
                   value={preview.title}
+                  maxLength={200}
+                  disabled={isSaving}
                   onChange={(e) =>
                     setPreview({ ...preview, title: e.target.value })
                   }
@@ -177,8 +189,8 @@ export default function SmartCaptureModal({
                     ))}
                   </Select>
                 </div>
-              ) : (
-                <div className="space-y-1.5">
+              ) : null}
+              <div className="space-y-1.5">
                   <Label htmlFor="sc-folder">Thư mục</Label>
                   <Select
                     id="sc-folder"
@@ -197,8 +209,7 @@ export default function SmartCaptureModal({
                       </option>
                     ))}
                   </Select>
-                </div>
-              )}
+              </div>
             </div>
 
             {preview.newFolder && !preview.folderId && (
@@ -255,6 +266,29 @@ export default function SmartCaptureModal({
               </div>
             )}
 
+            {preview.analyzedLength !== undefined && rawText.length > preview.analyzedLength && (
+              <p className="text-sm" role="status">
+                AI chỉ đọc {preview.analyzedLength.toLocaleString("vi-VN")} ký tự đầu.
+                {" "}<button type="button" className="underline" onClick={useOriginal}>Dùng nguyên văn</button>
+              </p>
+            )}
+            <label className="grid gap-1 text-sm">
+              Nội dung sẽ lưu
+              <textarea value={preview.content} maxLength={100000} disabled={isSaving}
+                className="min-h-28 rounded-xl border bg-background p-2"
+                onChange={(event) => {
+                  setSaveSummary(false);
+                  setPreview({ ...preview, content: event.currentTarget.value });
+                }} />
+            </label>
+            {preview.summary && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={saveSummary} disabled={isSaving}
+                  onChange={(event) => setSaveSummary(event.currentTarget.checked)} />
+                <span>Lưu tóm tắt AI · {preview.summary}</span>
+              </label>
+            )}
+            {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
             <div className="rounded-[18px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-content)] p-4 max-h-[260px] overflow-y-auto overscroll-contain">
               <NoteRenderer
                 content={preview.content}
@@ -267,6 +301,7 @@ export default function SmartCaptureModal({
               <Button
                 type="button"
                 variant="outline"
+                disabled={isSaving}
                 onClick={handleReset}
                 className="gap-1.5"
               >
@@ -276,7 +311,7 @@ export default function SmartCaptureModal({
               <Button
                 type="button"
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={isSaving || !preview.title.trim() || !preview.content.trim()}
                 className="gap-1.5"
               >
                 <Check className="h-4 w-4" />

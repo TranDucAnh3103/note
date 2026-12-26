@@ -163,6 +163,9 @@ export const useUpdateNote = () => {
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: UpdateNoteInput }) => {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (data.expectedUpdatedAt) {
+          throw new Error("Hãy kết nối mạng để đối chiếu phiên bản ghi chú trước khi lưu.");
+        }
         await queueOfflineMutation({
           type: "update-note",
           payload: { id, data },

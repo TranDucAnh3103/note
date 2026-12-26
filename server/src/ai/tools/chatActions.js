@@ -102,7 +102,11 @@ async function prepareActions(tool, args, userId) {
   if (!mongoose.isObjectIdOrHexString(args.noteId)) throw new Error('ID ghi chú không hợp lệ.');
   const note = await noteService.getById(args.noteId, userId);
   if (!note) throw new Error('Không tìm thấy ghi chú của bạn.');
-  return [{ tool, title: note.title, noteId: String(note._id), updatedAt: note.updatedAt ?? null, fields, folderName }];
+  const before = Object.fromEntries(Object.keys(fields).map((field) => {
+    const value = note[field];
+    return [field, field === 'folderId' ? value?.name ?? null : value ?? null];
+  }));
+  return [{ tool, title: note.title, noteId: String(note._id), updatedAt: note.updatedAt ?? null, fields, folderName, before }];
 }
 
 async function saveProposal(userId, actions) {
@@ -113,7 +117,7 @@ async function saveProposal(userId, actions) {
   });
   return {
     id: String(proposal._id),
-    actions: actions.map(({ tool, title, fields, folderName }) => ({ tool, title, fields, folderName })),
+    actions: actions.map(({ tool, title, fields, folderName, before }) => ({ tool, title, fields, folderName, before })),
   };
 }
 
