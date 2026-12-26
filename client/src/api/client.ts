@@ -128,7 +128,7 @@ api.interceptors.request.use(
 // Response interceptor
 api.interceptors.response.use(
   (response: AxiosResponse) => response.data,
-  async (error: AxiosError<{ error?: string }>) => {
+  async (error: AxiosError<{ error?: string; errors?: Array<{ message?: string }> }>) => {
     const originalRequest = error.config as
       | (InternalAxiosRequestConfig & { _retry?: boolean })
       | undefined;
@@ -168,7 +168,12 @@ api.interceptors.response.use(
       }
     }
 
+    const details = error.response?.status === 422 && Array.isArray(error.response.data?.errors)
+      ? error.response.data.errors.map((entry) => entry?.message).filter(Boolean).join(" · ")
+      : "";
     const message =
+      details ||
+      (error.code === "ECONNABORTED" ? "Yêu cầu phản hồi quá chậm. Hãy thử lại." : "") ||
       error.response?.data?.error ||
       error.message ||
       "Đã xảy ra lỗi kết nối";

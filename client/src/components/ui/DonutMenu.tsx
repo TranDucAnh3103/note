@@ -300,13 +300,15 @@ export default function DonutMenu({
   // Escape & outside pointer dismissal
   useEffect(() => {
     if (!isOpen) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Dismiss the menu before a containing dialog handles Escape.
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      triggerRef.current?.focus();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeMenu();
-        triggerRef.current?.focus();
-        return;
-      }
       const target = e.target as Node | null;
       if (!triggerRef.current?.contains(target) && !ringRef.current?.contains(target)) return;
 
@@ -339,10 +341,12 @@ export default function DonutMenu({
     };
 
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("focusin", onOutsidePointer);
     window.addEventListener("pointerdown", onOutsidePointer);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("focusin", onOutsidePointer);
       window.removeEventListener("pointerdown", onOutsidePointer);
     };

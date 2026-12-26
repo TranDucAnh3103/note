@@ -1,4 +1,8 @@
+const mongoose = require('mongoose');
 const NoteAgent = require('../ai/agent/NoteAgent');
+const { saveCaptureTool, getOrganizeHistory } = require('../ai/tools/noteTools');
+const { searchNotes } = require('../ai/tools/searchNotes');
+const noteService = require('../services/noteService');
 const { resolveProposal } = require('../ai/tools/chatActions');
 const User = require('../models/User');
 const { asyncHandler } = require('../middlewares');
@@ -12,35 +16,41 @@ const loadUserAiConfig = async (userId) => {
 
 exports.listModels = asyncHandler(async (req, res) => {
   const savedConfig = await loadUserAiConfig(req.user._id);
-  const { provider, baseUrl, apiKey, model, fastModel } = req.body || {};
-
+  const { provider, baseUrl, apiKey, model, fastModel, probe } = req.body || {};
+  const effectiveProvider = provider || savedConfig?.provider || 'default';
+  const sameProvider = effectiveProvider === (savedConfig?.provider || 'default');
+  const savedUrl = savedConfig?.baseUrl || '';
+  const effectiveUrl = baseUrl !== undefined ? baseUrl : sameProvider ? savedUrl : '';
+  const sameEndpoint = sameProvider &&
+    String(effectiveUrl).trim().replace(/\/+$/, '') === savedUrl;
   const effectiveConfig = {
-    provider: provider || savedConfig?.provider || 'default',
-    baseUrl: baseUrl !== undefined ? baseUrl : savedConfig?.baseUrl || '',
-    apiKey:
-      typeof apiKey === 'string' && apiKey.trim()
-        ? apiKey.trim()
-        : savedConfig?.apiKey || '',
-    model: model !== undefined ? model : savedConfig?.model || '',
-    fastModel: fastModel !== undefined ? fastModel : savedConfig?.fastModel || '',
+    provider: effectiveProvider, baseUrl: effectiveUrl,
+    apiKey: typeof apiKey === 'string' && apiKey.trim()
+      ? apiKey.trim() : sameEndpoint ? savedConfig?.apiKey || '' : '',
+    model: model !== undefined ? model : sameProvider ? savedConfig?.model || '' : '',
+    fastModel: fastModel !== undefined ? fastModel : sameProvider ? savedConfig?.fastModel || '' : '',
   };
 
-  const result = await NoteAgent.listModels(effectiveConfig);
-  sendSuccess(res, result);
+  if (probe === true) {
+    const { provider: activeProvider, baseUrl: activeUrl, model: activeModel } = NoteAgent.provider.resolveConfig(effectiveConfig);
+    const capabilities = await NoteAgent.provider.checkCapabilities(effectiveConfig);
+    return sendSuccess(res, { ok: capabilities.text.ok, provider: activeProvider, baseUrl: activeUrl, activeModel, models: [], capabilities });
+  }
+  sendSuccess(res, await NoteAgent.listModels(effectiveConfig));
 });
 
 exports.formatText = asyncHandler(async (req, res, next) => {
-  const { content } = req.body;
-  if (!content) {
+  const { content, action, format } = req.body;
+  if (typeof content !== 'string' || !content.trim() || content.length > 100000) {
     return next(new ApiError('Content is required', 400));
   }
   const userAiConfig = await loadUserAiConfig(req.user._id);
-  const formattedContent = await NoteAgent.formatText(content, userAiConfig);
+  const formattedContent = await NoteAgent.formatText(content, userAiConfig, action, format);
   sendSuccess(res, { formattedContent });
 });
 
 exports.summarizeNote = asyncHandler(async (req, res, next) => {
-  const { noteId } = req.body;
+  const { noteId, mode, preview } = req.body;
   if (!noteId) {
     return next(new ApiError('Note ID is required', 400));
   }
@@ -48,9 +58,19 @@ exports.summarizeNote = asyncHandler(async (req, res, next) => {
   const updatedNote = await NoteAgent.summarizeNote(
     noteId,
     req.user._id,
-    userAiConfig
+    userAiConfig,
+    { mode, preview: preview === true },
   );
   sendSuccess(res, updatedNote);
+});
+
+exports.saveSummary = asyncHandler(async (req, res, next) => {
+  const { noteId, summary, expectedUpdatedAt } = req.body;
+  if (typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
+    return next(new ApiError('Thiếu phiên bản ghi chú để lưu tóm tắt.', 400));
+  }
+  const note = await NoteAgent.saveSummary({ noteId, summary, expectedUpdatedAt, userId: req.user._id });
+  sendSuccess(res, note);
 });
 
 exports.suggestMetadata = asyncHandler(async (req, res, next) => {
@@ -76,19 +96,26 @@ exports.smartCapture = asyncHandler(async (req, res, next) => {
   const userAiConfig = await loadUserAiConfig(req.user._id);
   const result = await NoteAgent.smartCapture({
     rawText,
-    autoCreate: Boolean(autoCreate),
+    autoCreate: autoCreate === true,
     userId: req.user._id,
     userAiConfig,
   });
   sendSuccess(res, result);
 });
 
+exports.saveCapture = asyncHandler(async (req, res) => {
+  const { captureId, preview, createFolder } = req.body;
+  const result = await saveCaptureTool({ userId: req.user._id, captureId, preview, createFolder: createFolder === true });
+  sendSuccess(res, result);
+});
+
 exports.getOrganizePlan = asyncHandler(async (req, res) => {
-  const { onlyUncategorized = true } = req.body || {};
+  const { onlyUncategorized = true, folderId, tag, noteIds } = req.body || {};
   const userAiConfig = await loadUserAiConfig(req.user._id);
   const plan = await NoteAgent.getOrganizePlan({
     userId: req.user._id,
     onlyUncategorized: Boolean(onlyUncategorized),
+    folderId, tag, noteIds,
     userAiConfig,
   });
   sendSuccess(res, plan);
@@ -118,8 +145,12 @@ exports.undoOrganizePlan = asyncHandler(async (req, res, next) => {
   sendSuccess(res, result);
 });
 
+exports.organizeHistory = asyncHandler(async (req, res) => {
+  sendSuccess(res, await getOrganizeHistory(req.user._id));
+});
+
 exports.assist = asyncHandler(async (req, res, next) => {
-  const { content, action, language } = req.body || {};
+  const { content, action, language, diagramType } = req.body || {};
   if (!content || !String(content).trim()) {
     return next(new ApiError('Content is required', 400));
   }
@@ -128,19 +159,21 @@ exports.assist = asyncHandler(async (req, res, next) => {
     content,
     action,
     language,
+    diagramType,
     userAiConfig,
   });
   sendSuccess(res, result);
 });
 
 exports.summarizeComments = asyncHandler(async (req, res, next) => {
-  const { noteId } = req.body || {};
+  const { noteId, scope } = req.body || {};
   if (!noteId) {
     return next(new ApiError('Note ID is required', 400));
   }
   const userAiConfig = await loadUserAiConfig(req.user._id);
   const result = await NoteAgent.summarizeComments({
     noteId,
+    scope,
     userId: req.user._id,
     userAiConfig,
   });
@@ -148,12 +181,12 @@ exports.summarizeComments = asyncHandler(async (req, res, next) => {
 });
 
 exports.chat = asyncHandler(async (req, res, next) => {
-  const { query, history } = req.body || {};
+  const { query, history, scope, noteId, selection } = req.body || {};
   if (typeof query !== 'string' || !query.trim()) {
     return next(new ApiError('Query is required', 400));
   }
   const userAiConfig = await loadUserAiConfig(req.user._id);
-  const result = await NoteAgent.chat(req.user._id, query, userAiConfig, history);
+  const result = await NoteAgent.chat(req.user._id, query.trim().slice(0, 8000), userAiConfig, history, { scope, noteId, selection });
   sendSuccess(res, result);
 });
 
@@ -164,17 +197,19 @@ exports.confirmChatProposal = asyncHandler(async (req, res) => {
 });
 
 exports.semanticSearch = asyncHandler(async (req, res, next) => {
-  const { query, limit } = req.body;
-  if (!query) {
-    return next(new ApiError('Query is required', 400));
+  const { query, limit, noteId, folderId, tag } = req.body;
+  let text = typeof query === 'string' ? query.trim() : '';
+  if (noteId) {
+    if (!mongoose.isObjectIdOrHexString(noteId)) return next(new ApiError('Mã ghi chú không hợp lệ.', 400));
+    const note = await noteService.getById(noteId, req.user._id);
+    if (!note) return next(new ApiError('Không tìm thấy ghi chú.', 404));
+    text = text || note.title;
   }
-
-  const embeddingService = require('../services/embeddingService');
-  const results = await embeddingService.searchSimilarNotes(
-    req.user._id,
-    query,
-    limit || 5
-  );
-
-  sendSuccess(res, results);
+  if (!text || (folderId && !mongoose.isObjectIdOrHexString(folderId))) {
+    return next(new ApiError('Thông tin tìm kiếm không hợp lệ.', 400));
+  }
+  sendSuccess(res, await searchNotes(req.user._id, text.slice(0, 300), {
+    limit: Math.min(15, Math.max(1, Number.parseInt(limit, 10) || 8)),
+    folderId, tag: typeof tag === 'string' ? tag : undefined, excludeId: noteId,
+  }));
 });

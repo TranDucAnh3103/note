@@ -1,6 +1,7 @@
 const axios = require('axios');
 const AIProviderInterface = require('./AIProviderInterface');
 const config = require('../../config');
+const ApiError = require('../../utils/ApiError');
 
 const DEFAULT_LOCAL_NINEROUTER_URL = 'http://localhost:20128/v1';
 const DEFAULT_CLOUD_NINEROUTER_URL = 'https://api.9router.com/v1';
@@ -160,7 +161,7 @@ class NineRouterProvider extends AIProviderInterface {
     }
 
     if (requiresApiKey && !apiKey) {
-      throw new Error('Vui lòng nhập API Key cho nhà cung cấp AI đã chọn');
+      throw new ApiError('Vui lòng nhập API Key cho nhà cung cấp AI đã chọn.', 400);
     }
 
     return {
@@ -195,60 +196,53 @@ class NineRouterProvider extends AIProviderInterface {
         json: async () => JSON.parse(response.data),
       };
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, {
-        ...fetchOptions,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+    return fetch(url, {
+      ...fetchOptions,
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   }
 
   async _postChatCompletions({ baseUrl, apiKey, socketPath }, payload, timeoutMs = 45000) {
-    const headers = {
-      'Content-Type': 'application/json',
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const deadline = Date.now() + timeoutMs;
+    const attempt = (body) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new ApiError('AI phản hồi quá chậm. Hãy thử lại.', 504);
+      return this._fetchWithTimeout(`${baseUrl}/chat/completions`, {
+        method: 'POST', headers, body: JSON.stringify(body),
+      }, remaining, socketPath);
     };
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
+
+    try {
+      let body = payload;
+      let response = await attempt(body);
+      if (response.status === 400 && body.response_format) {
+        body = { ...body };
+        delete body.response_format;
+        response = await attempt(body);
+      }
+      if ([429, 502, 503].includes(response.status) && deadline - Date.now() > 1500) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        response = await attempt(body);
+      }
+      if (!response.ok) {
+        if ([401, 403].includes(response.status)) throw new ApiError('Gateway AI từ chối quyền truy cập. Kiểm tra API Key và quyền của model.', 502);
+        if (response.status === 429) throw new ApiError('Gateway AI đang giới hạn yêu cầu. Hãy đợi rồi thử lại.', 429);
+        if (response.status === 400 || response.status === 404) {
+          throw new ApiError('Gateway không chấp nhận model hoặc kiểu yêu cầu này. Hãy kiểm tra cấu hình AI.', 502);
+        }
+        throw new ApiError(`Gateway AI trả lỗi ${response.status}. Hãy thử lại.`, 502);
+      }
+      return await response.json();
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (['TimeoutError', 'AbortError', 'CanceledError'].includes(error.name)) {
+        throw new ApiError('AI phản hồi quá chậm. Hãy thử lại.', 504);
+      }
+      throw new ApiError('Không thể kết nối hoặc đọc phản hồi của gateway AI.', 502);
     }
-
-    const attempt = async (bodyPayload) =>
-      this._fetchWithTimeout(
-        `${baseUrl}/chat/completions`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(bodyPayload),
-        },
-        timeoutMs,
-        socketPath
-      );
-
-    let response = await attempt(payload);
-
-    // If gateway rejects response_format (400), retry once without it
-    if (response.status === 400 && payload.response_format) {
-      const { response_format, ...fallbackPayload } = payload;
-      void response_format;
-      response = await attempt(fallbackPayload);
-    }
-
-    // Transient rate-limit / upstream retry once
-    if (response.status === 429 || response.status === 502 || response.status === 503) {
-      await new Promise((r) => setTimeout(r, 800));
-      response = await attempt(payload);
-    }
-
-    if (!response.ok) {
-      const errorData = await response.text();
-      console.error('9Router/AI API Error:', response.status, errorData);
-      throw new Error(`AI API Error (${response.status}): ${response.statusText}`);
-    }
-
-    return response.json();
   }
 
   async generateText(
@@ -321,7 +315,42 @@ class NineRouterProvider extends AIProviderInterface {
         temperature: options.temperature ?? 0.2,
       }
     );
-    return extractJsonObject(typeof raw === 'string' ? raw : raw?.content || '');
+    try {
+      const parsed = extractJsonObject(typeof raw === 'string' ? raw : raw?.content || '');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected JSON object');
+      return parsed;
+    } catch {
+      throw new ApiError('Model trả dữ liệu sai định dạng. Hãy thử lại hoặc chọn model khác.', 502);
+    }
+  }
+
+  async checkCapabilities(userAiConfig) {
+    const probe = async (run) => {
+      try {
+        if (!await run()) return { ok: false, error: 'Model không trả kết quả đúng định dạng.' };
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error instanceof ApiError ? error.message : 'Gateway không hỗ trợ yêu cầu kiểm tra.' };
+      }
+    };
+    const options = { timeoutMs: 10000, temperature: 0 };
+    const [text, json, tools] = await Promise.all([
+      probe(async () => Boolean(await this.generateText('Trả một dòng văn bản ngắn.', '', userAiConfig, null, options))),
+      probe(async () => (await this.generateJson('Trả JSON {"ready":true}.', '', userAiConfig, options)).ready === true),
+      probe(async () => {
+        const result = await this.generateText('Gọi hàm verify_capability với ready=true. Không trả lời bằng văn bản.',
+          '', userAiConfig, [{
+            type: 'function',
+            function: {
+              name: 'verify_capability', description: 'Kiểm tra khả năng gọi công cụ',
+              parameters: { type: 'object', properties: { ready: { type: 'boolean' } }, required: ['ready'] },
+            },
+          }], options);
+        return result?.tool_calls?.some((call) => call.function?.name === 'verify_capability' &&
+          JSON.parse(call.function.arguments || '{}').ready === true);
+      }),
+    ]);
+    return { text, json, tools };
   }
 
   async listModels(userAiConfig = null) {
@@ -342,10 +371,7 @@ class NineRouterProvider extends AIProviderInterface {
     );
 
     if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(
-        `Không kết nối được ${resolved.baseUrl}/models (${response.status}): ${errBody.slice(0, 120)}`
-      );
+      throw new ApiError(`Gateway không trả được danh sách model (HTTP ${response.status}).`, 502);
     }
 
     const payload = await response.json();

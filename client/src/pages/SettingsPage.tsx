@@ -152,7 +152,7 @@ const SettingsPage = () => {
     }
   }, [user?.aiConfig]);
 
-  const handleTestAiConnection = async () => {
+  const handleTestAiConnection = async (probe = false) => {
     if (isTestingAi) return;
     setIsTestingAi(true);
     setAiConnectionNote(null);
@@ -166,15 +166,21 @@ const SettingsPage = () => {
             ? aiBaseUrl.trim()
             : undefined,
         apiKey: aiApiKey.trim() || undefined,
+        model: aiModel.trim() || undefined,
+        fastModel: aiFastModel.trim() || undefined,
+        probe,
       });
-      setDiscoveredModels(res.models || []);
-      if (!aiModel && res.models?.length > 0) {
-        setAiModel(res.models[0]);
+      if (!probe) {
+        setDiscoveredModels(res.models || []);
+        if (!aiModel && res.models?.length > 0) setAiModel(res.models[0]);
       }
-      setAiConnectionNote(
-        `Kết nối thành công tới ${res.baseUrl} (${res.models.length} model)`,
-      );
-      toast.success(`Đã tải ${res.models.length} model từ AI gateway`);
+      const labels = { text: "Văn bản", json: "Dữ liệu có cấu trúc", tools: "Gọi công cụ" } as const;
+      setAiConnectionNote(res.capabilities
+        ? [`Model · ${res.activeModel}`, ...(["text", "json", "tools"] as const).map((key) =>
+            `${labels[key]} · ${res.capabilities?.[key].ok ? "Hoạt động" : res.capabilities?.[key].error || "Chưa hỗ trợ"}`,
+          )].join("\n")
+        : `Đã tải ${res.models.length} model từ gateway.`);
+      if (!probe) toast.success(`Đã tải ${res.models.length} model từ AI gateway`);
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Không thể kết nối tới AI gateway";
@@ -738,7 +744,7 @@ const SettingsPage = () => {
 
               {aiConnectionNote && (
                 <p className="text-xs font-semibold text-[var(--animal-text-body)] rounded-[14px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/60 px-3 py-2">
-                  {aiConnectionNote}
+                  <span className="whitespace-pre-line">{aiConnectionNote}</span>
                 </p>
               )}
 
@@ -749,7 +755,7 @@ const SettingsPage = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleTestAiConnection}
+                  onClick={() => void handleTestAiConnection(false)}
                   disabled={isTestingAi}
                   className="gap-1.5"
                 >
@@ -762,6 +768,10 @@ const SettingsPage = () => {
                   <span>
                     {isTestingAi ? "Đang kiểm tra..." : "Kiểm tra & Tải model"}
                   </span>
+                </Button>
+                <Button disabled={isTestingAi || (aiProvider !== "default" && !aiModel.trim())}
+                  variant="outline" onClick={() => void handleTestAiConnection(true)}>
+                  Kiểm tra khả năng model
                 </Button>
               </div>
             </div>

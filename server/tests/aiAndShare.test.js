@@ -67,13 +67,80 @@ test('sanitize preserves rawText on /api/ai while stripping HTML from title', ()
     originalUrl: '/api/ai/smart-capture',
     body: {
       rawText: 'const x = a < b && c > 0;\n```mermaid\nA --> B\n```',
-      title: '<script>x</script>Note',
+      title: '<script>x</script>Email &amp; SMS & reminders',
     },
     query: {},
   };
   sanitize(req, {}, () => {});
   assert.equal(req.body.rawText, 'const x = a < b && c > 0;\n```mermaid\nA --> B\n```');
-  assert.equal(req.body.title, 'Note');
+  assert.equal(req.body.title, 'Email & SMS & reminders');
+});
+
+test('note title sanitization preserves plain ampersands and does not revive HTML', () => {
+  const req = {
+    originalUrl: '/api/notes',
+    body: { title: 'Email & SMS <b>updates</b> &lt;img&gt;' },
+  };
+  sanitize(req, {}, () => {});
+  assert.equal(req.body.title, 'Email & SMS updates &lt;img&gt;');
+  sanitize(req, {}, () => {});
+  assert.equal(req.body.title, 'Email & SMS updates &lt;img&gt;');
+});
+
+test('note search and backlinks recognize plain and legacy title ampersands', async (t) => {
+  const Note = require('../src/models/Note');
+  const noteService = require('../src/services/noteService');
+  const query = {
+    populate: () => query,
+    sort: () => query,
+    skip: () => query,
+    select: () => query,
+    limit: () => query,
+    lean: async () => [],
+  };
+  const find = t.mock.method(Note, 'find', () => query);
+  t.mock.method(Note, 'countDocuments', async () => 0);
+  t.mock.method(Note, 'findOne', () => ({
+    select: () => ({ lean: async () => ({ _id: 'note', title: 'Email &amp; SMS (v2)' }) }),
+  }));
+
+  await noteService.getAll({ userId: 'user', search: 'Email &amp; SMS (v2)' });
+  const titleMatch = new RegExp(find.mock.calls[0].arguments[0].$or[0].title.$regex, 'i');
+  assert.match('Email & SMS (v2)', titleMatch);
+  assert.match('Email &amp; SMS (v2)', titleMatch);
+  assert.doesNotMatch('Email & SMS v2', titleMatch);
+
+  await noteService.getBacklinks('note', 'user');
+  const linkMatch = new RegExp(find.mock.calls[1].arguments[0].wikiLinks.$regex);
+  assert.match('email & sms (v2)', linkMatch);
+  assert.match('email &amp; sms (v2)', linkMatch);
+  assert.doesNotMatch('other email & sms (v2)', linkMatch);
+});
+
+test('summarize rejects empty model output before writing and can retry successfully', async (t) => {
+  const Note = require('../src/models/Note');
+  const chunkService = require('../src/services/chunkService');
+  const { summarizeTool } = require('../src/ai/tools/noteTools');
+  t.mock.method(Note, 'findOne', async () => ({ title: 'Email & SMS', content: 'Note text', tags: ['existing'] }));
+  const update = t.mock.method(Note, 'findOneAndUpdate', (_filter, data) => ({
+    populate: () => ({ lean: async () => data.$set }),
+  }));
+  const rebuild = t.mock.method(chunkService, 'rebuildChunksForUser', async () => {});
+
+  for (const result of [{}, { summary: '  \n ' }, { summary: 123 }]) {
+    await assert.rejects(
+      summarizeTool('cccccccccccccccccccccccc', 'user', { generateJson: async () => result }),
+      { statusCode: 502, message: /không trả về nội dung tóm tắt/ },
+    );
+  }
+  assert.equal(update.mock.callCount(), 0);
+  assert.equal(rebuild.mock.callCount(), 0);
+
+  const result = await summarizeTool('cccccccccccccccccccccccc', 'user', {
+    generateJson: async () => ({ summary: ' Tóm tắt hợp lệ. ', tags: ['New'] }),
+  });
+  assert.deepEqual(result, { summary: 'Tóm tắt hợp lệ.', tags: ['existing', 'new'], isAiProcessed: true });
+  assert.equal(update.mock.callCount(), 1);
 });
 
 test('shareService pure helpers generate tokens, clamp anchors, verify passcodes, and compute ratings', () => {
@@ -165,7 +232,7 @@ test('only the server-managed 9Router provider uses the configured Unix socket',
   ]);
 });
 
-test('chat refuses off-topic and unsupported note answers, and only stages note writes', async (t) => {
+test('chat answers freely, rejects ungrounded note claims, and only stages writes', async (t) => {
   const agent = require('../src/ai/agent/NoteAgent');
   const Proposal = require('../src/models/AiChatProposal');
   const service = require('../src/services/noteService');
@@ -187,8 +254,9 @@ test('chat refuses off-topic and unsupported note answers, and only stages note 
     requestedId === noteId && owner === userId ? { _id: noteId, title: 'Kế hoạch', updatedAt } : null
   );
   const replies = [
-    JSON.stringify({ kind: 'off_topic', response: 'An off-topic answer' }),
+    'A general answer',
     JSON.stringify({ kind: 'notes', response: 'Invented content', noteIds: [noteId] }),
+    { tool_calls: [call('get_note_detail', { noteId })] },
     { tool_calls: [
       call('create_note', { title: 'Bản nháp', content: 'Nội dung đã cung cấp' }),
       call('update_note', { noteId, content: 'Nội dung mới' }),
@@ -198,9 +266,10 @@ test('chat refuses off-topic and unsupported note answers, and only stages note 
   ];
   t.mock.method(agent.provider, 'generateText', async () => replies.shift());
 
-  assert.match((await agent.chat(userId, 'Câu hỏi ngoài MemoStack')).response, /chỉ hỗ trợ/);
-  assert.match((await agent.chat(userId, 'Ghi chú không tồn tại')).response, /không tìm thấy/);
-  const result = await agent.chat(userId, 'Tạo và sửa ghi chú');
+  assert.equal((await agent.chat(userId, 'Câu hỏi ngoài MemoStack')).response, 'A general answer');
+  const library = { scope: 'library' };
+  assert.match((await agent.chat(userId, 'Ghi chú không tồn tại', null, [], library)).response, /Không tìm thấy/);
+  const result = await agent.chat(userId, 'Tạo và sửa ghi chú', null, [], library);
   assert.equal(result.proposal.id, id);
   assert.deepEqual(result.proposal.actions.map(({ tool, title }) => [tool, title]), [
     ['create_note', 'Bản nháp'], ['update_note', 'Kế hoạch'],

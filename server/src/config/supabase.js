@@ -7,6 +7,7 @@ const pool = new Pool({
   database: config.supabase.database,
   user: config.supabase.user,
   password: config.supabase.password,
+  connectionTimeoutMillis: 5000,
   ssl: { rejectUnauthorized: false }
 });
 

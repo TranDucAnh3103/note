@@ -1,11 +1,18 @@
 const mongoose = require('mongoose');
 const Note = require('../models/Note');
 const Folder = require('../models/Folder');
+const ApiError = require('../utils/ApiError');
 const NoteShare = require('../models/NoteShare');
 const NoteComment = require('../models/NoteComment');
 const NoteRevision = require('../models/NoteRevision');
 const Notification = require('../models/Notification');
 const { createZipBuffer } = require('../utils/zipBuilder');
+
+async function verifyFolder(folderId, userId) {
+  if (folderId && (!mongoose.isObjectIdOrHexString(folderId) || !await Folder.exists({ _id: folderId, userId }))) {
+    throw new ApiError('Thư mục đã thay đổi hoặc không tồn tại. Hãy chọn lại thư mục.', 400);
+  }
+}
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'title', 'order', 'deletedAt'];
 const ALLOWED_FORMATS = ['markdown', 'code', 'plain'];
@@ -47,6 +54,10 @@ const safeArchiveFilename = (title) =>
     .slice(0, 80) || 'untitled';
 
 const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Accept the legacy title representation alongside plain ampersands.
+const noteSearchPattern = (text) =>
+  escapeRegex(String(text).replace(/&(?:amp;)+/g, '&')).replace(/&/g, '&(?:amp;)*');
 
 const getTrashExpirationCutoff = (now = Date.now()) =>
   new Date(now - TRASH_RETENTION_MS);
@@ -120,7 +131,7 @@ class NoteService {
     }
 
     if (search) {
-      const safeSearch = escapeRegex(search);
+      const safeSearch = noteSearchPattern(search);
       filter.$or = [
         { title: { $regex: safeSearch, $options: 'i' } },
         { content: { $regex: safeSearch, $options: 'i' } },
@@ -169,6 +180,7 @@ class NoteService {
   }
 
   async create(data) {
+    await verifyFolder(data.folderId, data.userId);
     if (data.tags) {
       data.tags = data.tags.map((tag) => tag.trim().toLowerCase()).filter((tag) => tag.length > 0);
     }
@@ -226,6 +238,7 @@ class NoteService {
         safeUpdate[key] = data[key];
       }
     }
+    await verifyFolder(safeUpdate.folderId, userId);
     if (Array.isArray(safeUpdate.tags)) {
       safeUpdate.tags = safeUpdate.tags
         .map((tag) => String(tag).trim().toLowerCase())
@@ -240,16 +253,23 @@ class NoteService {
       (safeUpdate.title !== undefined && safeUpdate.title !== existing.title);
 
     if (contentChanged) {
-      await this._saveRevisionSnapshot(existing, userId);
+      safeUpdate.summary = '';
+      safeUpdate.isAiProcessed = false;
     }
 
+    safeUpdate.updatedAt = new Date(Math.max(Date.now(), new Date(existing.updatedAt || 0).getTime() + 1));
     const note = await Note.findOneAndUpdate(
       filter,
       { $set: safeUpdate },
-      { new: true, runValidators: true }
-    );
+      { new: true, runValidators: true, timestamps: false }
+    ).populate('folderId', 'name color').lean();
     if (!note) return null;
-    return this.getById(note._id, userId);
+    if (contentChanged) {
+      await this._saveRevisionSnapshot(existing, userId).catch((error) => {
+        console.error('Unable to record note revision:', error.message);
+      });
+    }
+    return note;
   }
 
   async delete(id, userId, expectedUpdatedAt) {
@@ -417,7 +437,7 @@ class NoteService {
       userId,
       deletedAt: null,
       _id: { $ne: note._id },
-      wikiLinks: key,
+      wikiLinks: key.includes('&') ? { $regex: `^${noteSearchPattern(key)}$` } : key,
     })
       .populate('folderId', 'name color')
       .select('_id title format folderId updatedAt')

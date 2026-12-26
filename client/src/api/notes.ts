@@ -12,6 +12,16 @@ import type {
   NoteRevisionItem,
 } from "@/types";
 
+export function plainNoteTitle(title: string): string {
+  // Older versions stored escaped ampersands in note titles.
+  return title.replace(/&(?:amp;)+/g, "&");
+}
+
+function normalizeNoteTitle(note: Note): Note {
+  const title = plainNoteTitle(note.title);
+  return title === note.title ? note : { ...note, title };
+}
+
 export const noteApi = {
   // Get all notes with filters
   getAll: async (
@@ -23,19 +33,19 @@ export const noteApi = {
         params,
       },
     );
-    return response.data;
+    return { ...response.data, notes: response.data.notes.map(normalizeNoteTitle) };
   },
 
   // Get note by ID
   getById: async (id: string): Promise<Note> => {
     const response = await api.get<never, ApiResponse<Note>>(`/notes/${id}`);
-    return response.data;
+    return normalizeNoteTitle(response.data);
   },
 
   // Create note
   create: async (data: CreateNoteInput): Promise<Note> => {
     const response = await api.post<never, ApiResponse<Note>>("/notes", data);
-    return response.data;
+    return normalizeNoteTitle(response.data);
   },
 
   // Update note
@@ -44,7 +54,7 @@ export const noteApi = {
       `/notes/${id}`,
       data,
     );
-    return response.data;
+    return normalizeNoteTitle(response.data);
   },
 
   // Delete note
