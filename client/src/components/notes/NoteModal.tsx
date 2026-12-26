@@ -49,6 +49,7 @@ import {
 } from "@/components/ui";
 import DonutColorPicker from "./DonutColorPicker";
 import NoteRenderer from "./NoteRenderer";
+import AiTaskStatus from "./AiTaskStatus";
 import {
   useNoteModalStore,
   useNotes,
@@ -1113,12 +1114,11 @@ export default function NoteModal() {
                   triggerClassName="min-h-11 px-3 sm:min-h-9"
                 />
               )}
-              {isFormatting && (
-                <span role="status" className="sr-only">AI đang định dạng nội dung</span>
-              )}
             </div>
           </div>
 
+          {isFormatting && <AiTaskStatus label="AI đang chuẩn bị bản chỉnh sửa…" />}
+          {isSuggestingMeta && <AiTaskStatus label="AI đang gợi ý tiêu đề, thẻ và thư mục…" />}
           {/* Inline AI Metadata Suggestions Strip */}
           {aiSuggestion && (
             <div className="shrink-0 rounded-[18px] border border-[var(--animal-primary)]/40 bg-[var(--animal-primary-bg)]/85 p-3 space-y-2 text-xs">

@@ -1,186 +1,148 @@
-import { useMemo, useState } from "react";
-import { GitCommit, History, RotateCcw } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/Dialog";
-import { Badge, Button, LoadingScreen } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { History, RotateCcw } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
+import { Button } from "@/components/ui";
 import { useNoteRevisions, useRestoreNoteRevision } from "@/hooks";
+import type { Note } from "@/types";
 import { computeLineDiff } from "@/utils/diff";
 import { formatSmartDate } from "@/utils/date";
 import { cn } from "@/lib/utils";
+import { plainNoteTitle } from "@/api/notes";
 
 interface RevisionHistoryModalProps {
-  noteId: string;
-  currentTitle: string;
-  currentContent: string;
+  note: Note;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export default function RevisionHistoryModal({
-  noteId,
-  currentTitle,
-  currentContent,
-  open,
-  onOpenChange,
-}: RevisionHistoryModalProps) {
-  const { data: revisions = [], isLoading } = useNoteRevisions(noteId, open);
-  const restoreRevision = useRestoreNoteRevision(noteId);
-  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(
-    null,
-  );
+export default function RevisionHistoryModal({ note, open, onOpenChange }: RevisionHistoryModalProps) {
+  const history = useNoteRevisions(note._id, open);
+  const restore = useRestoreNoteRevision(note._id);
+  const [selected, setSelected] = useState("");
+  const [compare, setCompare] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ id: string; version: string } | null>(null);
+  const [failure, setFailure] = useState("");
+  const revision = history.data?.find((item) => item._id === selected) ?? history.data?.[0];
+  const sameContent = revision && plainNoteTitle(revision.title) === note.title &&
+    (revision.content || "") === (note.content || "") && revision.format === (note.format || "markdown") &&
+    (revision.language || null) === (note.language || null) &&
+    JSON.stringify(revision.tags || []) === JSON.stringify(note.tags || []);
+  const diff = useMemo(() => compare && revision
+    ? computeLineDiff(revision.content || "", note.content || "") : [], [compare, revision, note.content]);
 
-  const activeRevision =
-    revisions.find((r) => r._id === selectedRevisionId) ||
-    revisions[0] ||
-    null;
+  useEffect(() => {
+    if (open) return;
+    setSelected("");
+    setCompare(false);
+    setConfirmation(null);
+    setFailure("");
+  }, [open]);
 
-  const diffLines = useMemo(() => {
-    if (!activeRevision) return [];
-    return computeLineDiff(activeRevision.content || "", currentContent || "");
-  }, [activeRevision, currentContent]);
-
-  const handleRestore = async () => {
-    if (!activeRevision) return;
-    await restoreRevision.mutateAsync(activeRevision._id);
-    onOpenChange(false);
+  const confirmRestore = async () => {
+    if (!confirmation || restore.isPending) return;
+    if (confirmation.version !== note.updatedAt) {
+      setConfirmation(null);
+      setFailure("Ghi chú đã thay đổi. Hãy xem lại phiên bản trước khi khôi phục.");
+      return;
+    }
+    setFailure("");
+    try {
+      await restore.mutateAsync({ revisionId: confirmation.id, expectedUpdatedAt: confirmation.version });
+      onOpenChange(false);
+    } catch (error) {
+      setConfirmation(null);
+      setFailure(error instanceof Error ? error.message : "Không thể khôi phục phiên bản.");
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[820px] max-h-[86vh] flex flex-col">
+    <Dialog open={open} onOpenChange={(next) => { if (!restore.isPending) onOpenChange(next); }}>
+      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-[820px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <History className="h-5 w-5 text-[var(--animal-primary)]" />
-            <span>Lịch sử phiên bản</span>
+            <History className="h-5 w-5 text-[var(--animal-primary)]" /> Lịch sử phiên bản
           </DialogTitle>
           <DialogDescription>
-            Lưu tối đa 15 bản gần nhất. So sánh thay đổi so với nội dung hiện
-            tại ({currentTitle}) hoặc khôi phục lại.
+            Chọn một bản cũ để xem nội dung sẽ khôi phục. MemoStack giữ tối đa 15 bản gần nhất.
           </DialogDescription>
         </DialogHeader>
 
-        {isLoading ? (
-          <div className="py-12">
-            <LoadingScreen text="Đang tải lịch sử phiên bản..." />
+        {history.isLoading && <p role="status" className="text-sm">Đang tải phiên bản…</p>}
+        {history.isError && (
+          <div role="alert" className="space-y-2 text-sm">
+            <p>Không tải được lịch sử phiên bản. {history.error.message}</p>
+            <Button variant="outline" onClick={() => void history.refetch()}>Thử lại</Button>
           </div>
-        ) : revisions.length === 0 ? (
-          <div className="py-12 text-center space-y-2">
-            <GitCommit className="h-9 w-9 mx-auto text-[var(--animal-text-muted)]" />
-            <p className="text-sm font-bold text-[var(--animal-text)]">
-              Chưa có phiên bản cũ nào
-            </p>
-            <p className="text-xs text-[var(--animal-text-muted)]">
-              Khi bạn chỉnh sửa tiêu đề hoặc nội dung, hệ thống sẽ tự động lưu
-              bản sao trước đó.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-4 min-h-0 flex-1 overflow-hidden">
-            {/* Revision list */}
-            <div className="space-y-1.5 overflow-y-auto overscroll-contain pr-1 max-h-[45vh] md:max-h-[55vh]">
-              {revisions.map((rev, idx) => {
-                const isSelected = activeRevision?._id === rev._id;
-                return (
-                  <button
-                    key={rev._id}
-                    type="button"
-                    onClick={() => setSelectedRevisionId(rev._id)}
-                    className={cn(
-                      "w-full text-left rounded-[16px] border px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--animal-primary)]",
-                      isSelected
-                        ? "border-[var(--animal-primary)] bg-[var(--animal-primary-bg)]"
-                        : "border-[var(--animal-border-subtle)] bg-card hover:border-[var(--animal-border-hover)]",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[var(--animal-text)] tabular-nums">
-                        Bản #{revisions.length - idx}
-                      </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        {rev.format}
-                      </Badge>
-                    </div>
-                    <p className="text-xs font-semibold text-[var(--animal-text-body)] truncate mt-0.5">
-                      {rev.title}
-                    </p>
-                    <p className="text-[11px] text-[var(--animal-text-muted)] mt-0.5">
-                      {formatSmartDate(rev.savedAt)}
-                    </p>
-                  </button>
-                );
-              })}
+        )}
+        {!history.isLoading && !history.isError && !revision && (
+          <p className="text-sm">Chưa có bản cũ. MemoStack lưu bản trước đó khi ghi chú thay đổi.</p>
+        )}
+        {revision && (
+          <>
+            <label className="grid gap-1 text-sm font-semibold">
+              Phiên bản
+              <select value={revision._id} disabled={restore.isPending}
+                className="min-w-0 rounded-xl border bg-background p-2"
+                onChange={(event) => {
+                  setSelected(event.currentTarget.value);
+                  setConfirmation(null);
+                  setFailure("");
+                }}>
+                {history.data?.map((item, index) => (
+                  <option key={item._id} value={item._id}>
+                    {formatSmartDate(item.savedAt)} · {index === 0 ? "Bản cũ gần nhất" : plainNoteTitle(item.title)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="break-words text-sm font-semibold">{plainNoteTitle(revision.title)}</p>
+                <p className="break-words text-xs text-muted-foreground">
+                  {revision.format}{revision.tags?.length ? " · " + revision.tags.join(", ") : ""}
+                </p>
+              </div>
+              <Button type="button" size="sm" variant="outline" aria-pressed={compare}
+                disabled={restore.isPending} onClick={() => setCompare((value) => !value)}>
+                {compare ? "Xem bản sẽ khôi phục" : "So sánh với bản hiện tại"}
+              </Button>
             </div>
-
-            {/* Diff viewer */}
-            {activeRevision && (
-              <div className="rounded-[20px] border-[1.5px] border-[var(--animal-border-subtle)] bg-card p-3.5 flex flex-col min-h-0 max-h-[55vh]">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--animal-border-subtle)]">
-                  <div className="text-xs">
-                    <span className="font-extrabold text-[var(--animal-text)]">
-                      {activeRevision.title}
-                    </span>
-                    <span className="ml-2 text-[var(--animal-text-muted)]">
-                      ({formatSmartDate(activeRevision.savedAt)})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px] font-bold">
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--animal-error)]/15 text-[var(--animal-error)]">
-                      - Bản cũ
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--animal-primary)]/15 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]">
-                      + Hiện tại
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--animal-border-subtle)] bg-[var(--animal-bg-secondary)]/35 font-mono text-xs divide-y divide-[var(--animal-border-subtle)]/30">
-                  {diffLines.map((line, i) => (
-                    <div
-                      key={`${line.type}-${i}`}
-                      className={cn(
-                        "flex gap-2 px-3 py-1 whitespace-pre-wrap break-words",
-                        line.type === "remove" &&
-                          "bg-[var(--animal-error)]/12 text-[var(--animal-error)]",
-                        line.type === "add" &&
-                          "bg-[var(--animal-primary)]/12 text-[var(--animal-primary-active)] dark:text-[var(--animal-primary)]",
-                        line.type === "same" && "text-[var(--animal-text-body)]",
-                      )}
-                    >
-                      <span className="w-4 shrink-0 select-none font-bold">
-                        {line.type === "remove"
-                          ? "-"
-                          : line.type === "add"
-                            ? "+"
-                            : " "}
-                      </span>
-                      <span className="flex-1">{line.text || " "}</span>
+            <div className="max-h-[40dvh] min-h-16 overflow-auto overscroll-contain rounded-xl border p-3 font-mono text-xs [overflow-wrap:anywhere]">
+              {compare ? (
+                <>
+                  <p className="mb-2 font-semibold">− Bản cũ · + Bản hiện tại</p>
+                  {diff.map((line, index) => (
+                    <div key={index} className={cn("whitespace-pre-wrap",
+                      line.type === "remove" && "bg-red-500/10", line.type === "add" && "bg-emerald-500/15")}>
+                      {line.type === "remove" ? "− " : line.type === "add" ? "+ " : "  "}{line.text}
                     </div>
                   ))}
-                </div>
-
-                <div className="flex justify-end pt-3">
-                  <Button
-                    type="button"
-                    onClick={handleRestore}
-                    disabled={restoreRevision.isPending}
-                    className="gap-1.5"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    <span>
-                      {restoreRevision.isPending
-                        ? "Đang khôi phục..."
-                        : "Khôi phục phiên bản này"}
-                    </span>
+                </>
+              ) : <pre className="whitespace-pre-wrap">{revision.content || "Phiên bản này không có nội dung."}</pre>}
+            </div>
+            {failure && <p className="text-sm text-destructive" role="alert">{failure}</p>}
+            {confirmation ? (
+              <div className="space-y-2 rounded-xl border p-3">
+                <p className="text-sm">Khôi phục tiêu đề, nội dung, định dạng và thẻ của bản đã chọn. Bản hiện tại sẽ được giữ trong lịch sử.</p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" disabled={restore.isPending} onClick={() => setConfirmation(null)}>Hủy</Button>
+                  <Button disabled={restore.isPending} onClick={() => void confirmRestore()}>
+                    {restore.isPending ? "Đang khôi phục…" : "Xác nhận khôi phục"}
                   </Button>
                 </div>
               </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {sameContent && <p className="text-sm text-muted-foreground">Bản này giống bản hiện tại.</p>}
+                <Button disabled={Boolean(sameContent)} onClick={() => {
+                  setFailure("");
+                  setConfirmation({ id: revision._id, version: note.updatedAt });
+                }}>
+                  <RotateCcw className="mr-2 h-4 w-4" /> Khôi phục phiên bản này
+                </Button>
+              </div>
             )}
-          </div>
+          </>
         )}
       </DialogContent>
     </Dialog>

@@ -87,6 +87,55 @@ test('note title sanitization preserves plain ampersands and does not revive HTM
   assert.equal(req.body.title, 'Email & SMS updates &lt;img&gt;');
 });
 
+test('link-only improvement with unreadable local addresses never asks the model to invent details', async () => {
+  const { codeDiagramAssistTool } = require('../src/ai/tools/noteTools');
+  const result = await codeDiagramAssistTool({
+    action: 'improve-note',
+    content: 'http://127.0.0.1/ https://localhost/',
+    aiProvider: { generateJson: async () => assert.fail('No readable source') },
+  });
+  assert.match(result.result, /Không đọc được/);
+  assert.equal(result.addition, undefined);
+});
+
+test('restoring a revision saves the current version before applying a guarded update', async (t) => {
+  const Note = require('../src/models/Note');
+  const Revision = require('../src/models/NoteRevision');
+  const service = require('../src/services/noteService');
+  const noteId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const revisionId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  const userId = 'cccccccccccccccccccccccc';
+  const version = new Date('2026-01-01T00:00:00.000Z');
+  const current = { _id: noteId, title: 'Current', content: 'New', format: 'markdown', tags: [], updatedAt: version };
+  const revision = { _id: revisionId, title: 'Previous', content: 'Old', format: 'plain', tags: [] };
+  const steps = [];
+  t.mock.method(Revision, 'findOne', (filter) => ({ lean: async () => {
+    assert.deepEqual(filter, { _id: revisionId, noteId, userId });
+    return revision;
+  } }));
+  t.mock.method(Note, 'findOne', (filter) => ({
+    select: () => ({ lean: async () => current }),
+    lean: async () => filter.updatedAt === version ? current : null,
+  }));
+  t.mock.method(service, '_pruneRevisionHistory', async () => {});
+  t.mock.method(Revision, 'create', async (snapshot) => {
+    steps.push('snapshot');
+    assert.equal(snapshot.content, current.content);
+    return { _id: 'dddddddddddddddddddddddd' };
+  });
+  t.mock.method(Note, 'findOneAndUpdate', async (filter, { $set }) => {
+    steps.push('restore');
+    assert.equal(filter.updatedAt, version);
+    return { populate: async () => {}, toObject: () => ({ ...current, ...$set }) };
+  });
+  const restored = await service.restoreRevision(noteId, revisionId, userId, version);
+  assert.equal(restored.content, revision.content);
+  assert.equal(restored.format, revision.format);
+  assert.deepEqual(steps, ['snapshot', 'restore']);
+  await assert.rejects(service.restoreRevision(noteId, revisionId, userId, new Date(0)), { statusCode: 409 });
+  assert.deepEqual(steps, ['snapshot', 'restore']);
+});
+
 test('note search and backlinks recognize plain and legacy title ampersands', async (t) => {
   const Note = require('../src/models/Note');
   const noteService = require('../src/services/noteService');

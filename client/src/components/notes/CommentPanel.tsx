@@ -1,3 +1,4 @@
+import AiTaskStatus from "./AiTaskStatus";
 import { useMemo, useState } from "react";
 import {
   Star,
@@ -258,6 +259,7 @@ export default function CommentPanel({
               <option value="all">Toàn bộ</option>
             </select>
           </label>
+          {isSummarizing && <AiTaskStatus label="AI đang tổng hợp góp ý…" />}
           {summaryError && <p role="alert" className="text-sm text-destructive">{summaryError}</p>}
           <Button
             type="button"
