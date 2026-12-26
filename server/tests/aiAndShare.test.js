@@ -294,7 +294,8 @@ test('only the proposal owner can confirm once, with stale failures and retry re
     actions: [
       { tool: 'create_note', title: 'Bản nháp', fields: { title: 'Bản nháp', content: 'Text' } },
       { tool: 'update_note', title: 'Đã đổi', noteId, updatedAt, fields: { content: 'Text' } },
-      { tool: 'delete_note', title: 'Kế hoạch', noteId, updatedAt, fields: {} },
+      // MongoDB can return this action without its empty fields object.
+      { tool: 'delete_note', title: 'Kế hoạch', noteId, updatedAt },
     ],
   };
 

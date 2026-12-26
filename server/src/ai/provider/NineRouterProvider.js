@@ -333,7 +333,7 @@ class NineRouterProvider extends AIProviderInterface {
         return { ok: false, error: error instanceof ApiError ? error.message : 'Gateway không hỗ trợ yêu cầu kiểm tra.' };
       }
     };
-    const options = { timeoutMs: 10000, temperature: 0 };
+    const options = { timeoutMs: 35000, temperature: 0 };
     const [text, json, tools] = await Promise.all([
       probe(async () => Boolean(await this.generateText('Trả một dòng văn bản ngắn.', '', userAiConfig, null, options))),
       probe(async () => (await this.generateJson('Trả JSON {"ready":true}.', '', userAiConfig, options)).ready === true),

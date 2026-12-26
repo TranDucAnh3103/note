@@ -122,7 +122,7 @@ async function saveProposal(userId, actions) {
 }
 
 async function applyAction(action, userId) {
-  const { tool, title, fields, noteId, updatedAt } = action;
+  const { tool, title, fields = {}, noteId, updatedAt } = action;
   if (fields.folderId) await getFolder(fields.folderId, userId);
 
   if (tool === 'create_folder') {

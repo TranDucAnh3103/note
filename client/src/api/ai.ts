@@ -49,7 +49,7 @@ export const aiApi = {
         models: string[];
         capabilities?: Record<"text" | "json" | "tools", { ok: boolean; error?: string }>;
       }>
-    >("/ai/models", config || {}, { timeout: config?.probe ? 30000 : 15000 });
+    >("/ai/models", config || {}, { timeout: config?.probe ? AI_TIMEOUT : 15000 });
     return res.data;
   },
 
