@@ -92,6 +92,7 @@ import {
 } from "@/utils";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { aiApi } from "@/api/ai";
+import AiTaskStatus from "@/components/notes/AiTaskStatus";
 import MermaidBlock from "@/components/notes/MermaidBlock";
 import { useAiChatStore } from "@/store/aiChatStore";
 import { noteApi, plainNoteTitle } from "@/api/notes";
@@ -154,11 +155,14 @@ export default function NoteDetailPage() {
   const [summaryPreview, setSummaryPreview] = useState<{ noteId: string; summary: string; tags: string[]; updatedAt: string } | null>(null);
   const [summaryError, setSummaryError] = useState("");
   const [isSavingSummary, setIsSavingSummary] = useState(false);
-  const [isAssisting, setIsAssisting] = useState(false);
+  const [pendingAssist, setPendingAssist] = useState<{ noteId: string; action: AiAssistAction; label: string } | null>(null);
+  const isAssisting = pendingAssist !== null;
   const [assistResult, setAssistResult] = useState<{
     noteId: string;
     updatedAt: string;
     title: string;
+    action: AiAssistAction;
+    addition?: string;
     content: string;
     diagram?: { code: string; caption: string };
     items?: string[];
@@ -299,7 +303,7 @@ export default function NoteDetailPage() {
 
   const handleAssist = async (action: AiAssistAction, label: string) => {
     if (!note.content?.trim() || isAssisting) return;
-    setIsAssisting(true);
+    setPendingAssist({ noteId: note._id, action, label });
     try {
       const res = await aiApi.assist({
         content: selectedExcerpt && note.content.includes(selectedExcerpt) ? selectedExcerpt : note.content,
@@ -314,6 +318,8 @@ export default function NoteDetailPage() {
         noteId: note._id,
         updatedAt: note.updatedAt,
         title: label,
+        action,
+        addition: res.addition,
         content: res.result,
         diagram: res.diagram,
         items: res.items,
@@ -325,25 +331,26 @@ export default function NoteDetailPage() {
         err instanceof Error ? err.message : "Không thể chạy trợ lý AI",
       );
     } finally {
-      setIsAssisting(false);
+      setPendingAssist(null);
     }
   };
 
   const usableExcerpt = selectedExcerpt && note.content?.includes(selectedExcerpt) ? selectedExcerpt : "";
   const activeAssist = assistResult?.noteId === note._id ? assistResult : null;
-  const assistMarkdown = activeAssist?.diagram
+  const isImprovement = activeAssist?.action === "improve-note";
+  const assistMarkdown = isImprovement ? activeAssist?.addition ?? "" : activeAssist?.diagram
     ? ["```mermaid", activeAssist.diagram.code.trim(), "```", "", activeAssist.diagram.caption].join("\n").trim()
     : activeAssist?.items
       ? selectedTasks.map((item) => "- [ ] " + item).join("\n")
       : activeAssist?.content ?? "";
   const isAssistStale = Boolean(activeAssist && activeAssist.updatedAt !== note.updatedAt);
   const canSaveAssist = Boolean(
-    activeAssist && assistMarkdown.trim() && !isAssistStale &&
+    activeAssist && activeAssist.action !== 'optimize-code' && assistMarkdown.trim() && !isAssistStale &&
     (!activeAssist.diagram || (renderedDiagram === activeAssist.diagram.code &&
       !/^\s*(?:`{3,}|~{3,})/m.test(activeAssist.diagram.code)))
   );
 
-  const section = activeAssist ? "### " + activeAssist.title + "\n\n" + assistMarkdown : "";
+  const section = isImprovement ? assistMarkdown : activeAssist ? "### " + activeAssist.title + "\n\n" + assistMarkdown : "";
   const appendedContent = [note.content, section].filter(Boolean).join("\n\n");
   const requiresSeparateNote = (note.format || "markdown") !== "markdown" ||
     hasOpenMarkdownFence(note.content || "") || appendedContent.length > 100000;
@@ -649,9 +656,8 @@ export default function NoteDetailPage() {
         onOpenChange={setShowShareModal}
       />
       <RevisionHistoryModal
-        noteId={note._id}
-        currentTitle={note.title}
-        currentContent={note.content || ""}
+        key={note._id}
+        note={note}
         open={showRevisionsModal}
         onOpenChange={setShowRevisionsModal}
       />
@@ -801,10 +807,6 @@ export default function NoteDetailPage() {
                 triggerClassName="min-h-11 px-2.5 sm:min-h-9 sm:px-3"
               />
             )}
-            {(isSummarizing || isAssisting) && (
-              <span role="status" className="sr-only">AI đang xử lý</span>
-            )}
-
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -947,6 +949,7 @@ export default function NoteDetailPage() {
               {isSummarizing ? "Đang tóm tắt…" : preview ? "Tạo lại" : "Tạo tóm tắt"}
             </Button>
           </div>
+          {isSummarizing && <AiTaskStatus label="AI đang tóm tắt ghi chú…" />}
           {summaryError && <p role="alert" className="text-sm text-destructive">{summaryError}</p>}
           {preview && (
             <>
@@ -980,6 +983,13 @@ export default function NoteDetailPage() {
         </div>
       )}
 
+      {pendingAssist?.noteId === note._id && (
+        <AiTaskStatus
+          label={pendingAssist.action === "improve-note" ? "AI đang chuẩn bị nội dung cải thiện…" : "AI đang xử lý · " + pendingAssist.label}
+          detail={pendingAssist.action === "improve-note" ? "AI đọc các liên kết công khai trong phần nguồn đã chọn (nếu có)." : undefined}
+        />
+      )}
+
       {/* AI Assist Result Card */}
       {activeAssist && (
         <div className="min-w-0 rounded-[20px] border-[1.5px] border-[var(--animal-primary)]/45 bg-[var(--animal-bg-content)] p-4 sm:p-5 space-y-3">
@@ -994,10 +1004,10 @@ export default function NoteDetailPage() {
                 size="sm"
                 variant="outline"
                 aria-label="Sao chép kết quả AI"
-                disabled={!assistMarkdown}
+                disabled={!(assistMarkdown || activeAssist.content)}
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(assistMarkdown);
+                    await navigator.clipboard.writeText(assistMarkdown || activeAssist.content);
                     toast.success("Đã sao chép kết quả AI");
                   } catch {
                     toast.error("Không thể sao chép kết quả AI");
@@ -1008,6 +1018,7 @@ export default function NoteDetailPage() {
                 <Copy className="h-3.5 w-3.5 mr-1" />
                 <span>Sao chép</span>
               </Button>
+              {activeAssist.action !== "optimize-code" && (!isImprovement || Boolean(assistMarkdown.trim())) && (
               <Button
                 type="button"
                 size="sm"
@@ -1016,8 +1027,9 @@ export default function NoteDetailPage() {
                 className="min-h-11 gap-1 whitespace-normal sm:min-h-9"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
-                <span>{updateNote.isPending ? "Đang lưu…" : !requiresSeparateNote ? "Chèn và lưu" : "Lưu thành ghi chú Markdown"}</span>
+                <span>{updateNote.isPending ? "Đang lưu…" : !requiresSeparateNote ? (isImprovement ? "Chèn nội dung và lưu" : "Chèn và lưu") : "Lưu thành ghi chú Markdown"}</span>
               </Button>
+              )}
               <Button
                 type="button"
                 size="icon-sm"
@@ -1089,6 +1101,18 @@ export default function NoteDetailPage() {
                 ))}
               </ul>
             ) : <p className="text-sm">Nội dung này chưa có việc cần làm rõ ràng.</p>
+          ) : isImprovement ? (
+            <>
+              {activeAssist.content && <p role="status" className="text-sm">{activeAssist.content}</p>}
+              {assistMarkdown ? (
+                <div className="rounded-xl border p-3">
+                  <p className="text-sm font-semibold">Nội dung sẽ chèn</p>
+                  <NoteRenderer content={assistMarkdown} format="markdown" />
+                </div>
+              ) : !activeAssist.replacements?.length && !activeAssist.content && (
+                <p className="text-sm">Chưa có nội dung cụ thể để thêm vào ghi chú.</p>
+              )}
+            </>
           ) : <NoteRenderer content={activeAssist.content} format="markdown" className="min-w-0 [overflow-wrap:anywhere]" />}
           {activeAssist.replacements?.map((proposal, index) => {
             const start = note.content.indexOf(proposal.quote);

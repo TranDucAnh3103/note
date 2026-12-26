@@ -262,6 +262,7 @@ export type AiAssistAction =
 export interface AiAssistResult {
   action: AiAssistAction;
   result: string;
+  addition?: string;
   diagram?: { code: string; caption: string };
   truncated?: boolean;
   items?: string[];

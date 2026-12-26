@@ -391,12 +391,18 @@ exports.getRevisions = async (req, res, next) => {
 exports.restoreRevision = async (req, res, next) => {
   try {
     const userId = req.user._id.toString();
+    const { expectedUpdatedAt } = req.body || {};
+    if (expectedUpdatedAt !== undefined &&
+        (typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt)))) {
+      return sendError(res, 'Phiên bản hiện tại không hợp lệ. Hãy mở lại lịch sử.', 400);
+    }
     const note = await noteService.restoreRevision(
       req.params.id,
       req.params.revisionId,
-      userId
+      userId,
+      expectedUpdatedAt
     );
-    if (!note) return sendError(res, 'Revision or note not found', 404);
+    if (!note) return sendError(res, 'Không tìm thấy ghi chú hoặc phiên bản đã chọn.', 404);
     embeddingService.processAndStoreNote(note).catch(() => {});
     refreshUserChunksBg(userId);
     sendSuccess(res, note);

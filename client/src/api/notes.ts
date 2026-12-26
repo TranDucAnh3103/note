@@ -245,11 +245,12 @@ export const noteApi = {
   },
 
   // Restore revision
-  restoreRevision: async (id: string, revisionId: string): Promise<Note> => {
+  restoreRevision: async (id: string, revisionId: string, expectedUpdatedAt: string): Promise<Note> => {
     const response = await api.post<never, ApiResponse<Note>>(
       `/notes/${id}/revisions/${revisionId}/restore`,
+      { expectedUpdatedAt },
     );
-    return response.data;
+    return normalizeNoteTitle(response.data);
   },
 
   // Download full notes backup as ZIP

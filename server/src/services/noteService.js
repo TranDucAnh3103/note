@@ -191,8 +191,7 @@ class NoteService {
   }
 
   async _saveRevisionSnapshot(existingNote, userId) {
-    if (!existingNote) return;
-    await NoteRevision.create({
+    return NoteRevision.create({
       noteId: existingNote._id,
       userId,
       title: existingNote.title,
@@ -202,9 +201,11 @@ class NoteService {
       tags: Array.isArray(existingNote.tags) ? existingNote.tags : [],
       savedAt: new Date(),
     });
+  }
 
-    const stale = await NoteRevision.find({ noteId: existingNote._id, userId })
-      .sort({ savedAt: -1 })
+  async _pruneRevisionHistory(noteId, userId) {
+    const stale = await NoteRevision.find({ noteId, userId })
+      .sort({ savedAt: -1, _id: -1 })
       .skip(MAX_REVISIONS_PER_NOTE)
       .select('_id')
       .lean();
@@ -214,7 +215,7 @@ class NoteService {
     }
   }
 
-  async update(id, userId, data, expectedUpdatedAt) {
+  async update(id, userId, data, expectedUpdatedAt, { requireRevision = false } = {}) {
     const filter = { _id: id, userId, deletedAt: null };
     if (expectedUpdatedAt !== undefined) filter.updatedAt = expectedUpdatedAt;
     const existing = await Note.findOne(filter).lean();
@@ -251,6 +252,10 @@ class NoteService {
     const contentChanged =
       (safeUpdate.content !== undefined && safeUpdate.content !== (existing.content || '')) ||
       (safeUpdate.title !== undefined && safeUpdate.title !== existing.title);
+    const revisionChanged = contentChanged ||
+      (safeUpdate.format !== undefined && safeUpdate.format !== (existing.format || 'markdown')) ||
+      (safeUpdate.language !== undefined && safeUpdate.language !== (existing.language || null)) ||
+      (safeUpdate.tags !== undefined && JSON.stringify(safeUpdate.tags) !== JSON.stringify(existing.tags || []));
 
     if (contentChanged) {
       safeUpdate.summary = '';
@@ -258,18 +263,32 @@ class NoteService {
     }
 
     safeUpdate.updatedAt = new Date(Math.max(Date.now(), new Date(existing.updatedAt || 0).getTime() + 1));
-    const note = await Note.findOneAndUpdate(
-      filter,
-      { $set: safeUpdate },
-      { new: true, runValidators: true, timestamps: false }
-    ).populate('folderId', 'name color').lean();
-    if (!note) return null;
-    if (contentChanged) {
-      await this._saveRevisionSnapshot(existing, userId).catch((error) => {
+    const snapshot = requireRevision && revisionChanged ? await this._saveRevisionSnapshot(existing, userId) : null;
+    let updated;
+    try {
+      updated = await Note.findOneAndUpdate(
+        filter,
+        { $set: safeUpdate },
+        { new: true, runValidators: true, timestamps: false }
+      );
+    } finally {
+      if (!updated && snapshot) {
+        await NoteRevision.deleteOne({ _id: snapshot._id, userId }).catch((error) => {
+          console.error('Unable to remove unused note revision:', error.message);
+        });
+      }
+    }
+    if (!updated) return null;
+    if (revisionChanged) {
+      await (async () => {
+        if (!snapshot) await this._saveRevisionSnapshot(existing, userId);
+        await this._pruneRevisionHistory(id, userId);
+      })().catch((error) => {
         console.error('Unable to record note revision:', error.message);
       });
     }
-    return note;
+    await updated.populate('folderId', 'name color');
+    return updated.toObject();
   }
 
   async delete(id, userId, expectedUpdatedAt) {
@@ -451,12 +470,12 @@ class NoteService {
     if (!exists) return null;
 
     return NoteRevision.find({ noteId, userId })
-      .sort({ savedAt: -1 })
+      .sort({ savedAt: -1, _id: -1 })
       .limit(MAX_REVISIONS_PER_NOTE)
       .lean();
   }
 
-  async restoreRevision(noteId, revisionId, userId) {
+  async restoreRevision(noteId, revisionId, userId, expectedUpdatedAt) {
     if (!mongoose.isValidObjectId(revisionId)) return null;
     const rev = await NoteRevision.findOne({
       _id: revisionId,
@@ -465,13 +484,17 @@ class NoteService {
     }).lean();
     if (!rev) return null;
 
-    return this.update(noteId, userId, {
+    const current = await Note.findOne({ _id: noteId, userId, deletedAt: null }).select('updatedAt').lean();
+    if (!current) return null;
+    const restored = await this.update(noteId, userId, {
       title: rev.title,
       content: rev.content,
       format: rev.format || 'markdown',
       language: rev.language || null,
       tags: rev.tags || [],
-    });
+    }, expectedUpdatedAt ?? current.updatedAt ?? null, { requireRevision: true });
+    if (!restored) throw new ApiError('Ghi chú đã thay đổi. Hãy xem lại bản hiện tại trước khi khôi phục.', 409);
+    return restored;
   }
 
   async buildExportArchiveZip(userId) {

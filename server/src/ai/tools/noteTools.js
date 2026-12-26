@@ -7,6 +7,7 @@ const noteService = require('../../services/noteService');
 const chunkService = require('../../services/chunkService');
 const embeddingService = require('../../services/embeddingService');
 const ApiError = require('../../utils/ApiError');
+const { readPublicSources } = require('./readPublicSources');
 
 const ALLOWED_FORMATS = ['markdown', 'code', 'plain'];
 const ALLOWED_FOLDER_COLORS = [
@@ -869,9 +870,37 @@ const codeDiagramAssistTool = async ({
   const requirements = {
     'explain-code': 'Giải thích đúng loại nội dung. Với mã nguồn, nêu mục đích, luồng chạy, đầu vào và trường hợp biên. Với văn bản, làm rõ ý chính và thuật ngữ.',
     'optimize-code': 'Review mã nguồn. Với mỗi nhận xét, nêu vị trí hoặc định danh, tác động và cách sửa. Phân biệt lỗi có căn cứ với điểm cần kiểm chứng.',
-    'improve-note': 'Đề xuất cải thiện ghi chú. Với mỗi điểm, trích đoạn liên quan, nêu vì sao khó dùng hoặc thiếu thông tin, và cho phương án sửa cụ thể. Đánh dấu thông tin còn thiếu thay vì tự điền.',
   };
-  if (action === 'optimize-code' || action === 'improve-note') {
+  if (action === 'improve-note') {
+    const { sources, unreadCount } = await readPublicSources(excerpt);
+    const onlyLinks = !excerpt.replace(/\[([^\]]*)\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s]+/gi, '').replace(/[\s<>-]/g, '');
+    if (onlyLinks && !sources.length) {
+      return { action, result: 'Không đọc được nội dung ở liên kết. Hãy thử liên kết công khai khác hoặc dán nội dung trang vào ghi chú.', truncated };
+    }
+    const output = await aiProvider.generateJson(
+      'Biên tập ghi chú thành nội dung có thể sử dụng. Trả JSON {"addition":"nội dung Markdown sẵn để chèn vào note hoặc chuỗi rỗng","replacements":[{"quote":"trích nguyên văn một đoạn duy nhất","replacement":"đoạn đã biên tập","label":"tên thay đổi ngắn"}]}. ' +
+      'Với note chỉ có liên kết, viết tiêu đề, tóm tắt và các dữ kiện có ích từ trang đã đọc. Với ghi chú thông thường, chỉ bổ sung dữ kiện có trong nguồn hoặc viết lại đoạn cụ thể. ' +
+      'Không đưa lời đánh giá bản nháp, lời khuyên kiểu nên bổ sung gì, chỉ dẫn, placeholder hay URL tự nghĩ vào addition hoặc replacement. Không đoán giá, cấu hình, ngày hoặc quy định. Dữ liệu đầu vào: ' +
+      JSON.stringify({ note: excerpt, sources }),
+      instruction, userAiConfig, { tier: 'smart' }
+    );
+    const draft = typeof output?.addition === 'string' ? output.addition.trim() : '';
+    const sourceUrls = sources.map(({ url }) => url);
+    const addition = draft && sourceUrls.length
+      ? `${draft}\n\n**Nguồn:** ${sourceUrls.map((url) => `<${url}>`).join(' · ')}`
+      : draft;
+    const replacements = onlyLinks ? [] : (Array.isArray(output?.replacements) ? output.replacements : [])
+      .filter((item) => typeof item?.quote === 'string' && item.quote.trim() &&
+        typeof item.replacement === 'string' && item.replacement.trim() && item.quote !== item.replacement &&
+        !/https?:\/\//i.test(item.quote) && excerpt.indexOf(item.quote) >= 0 &&
+        excerpt.indexOf(item.quote, excerpt.indexOf(item.quote) + 1) === -1)
+      .map(({ quote, replacement, label }) => ({ quote, replacement, label: typeof label === 'string' ? label : 'Biên tập đoạn' }))
+      .slice(0, 8);
+    const result = unreadCount ? `Không đọc được ${unreadCount} liên kết. Kết quả dùng phần nội dung đọc được.` : '';
+    return { action, result, addition, replacements, truncated };
+  }
+
+  if (action === 'optimize-code') {
     const output = await aiProvider.generateJson(
       requirements[action] +
       ' Trả JSON {"findings":[{"location":"vị trí","quote":"nguyên văn một đoạn duy nhất hoặc chuỗi rỗng","replacement":"đoạn thay thế hoặc chuỗi rỗng","issue":"vấn đề","impact":"ảnh hưởng","suggestion":"cách sửa","needsVerification":false}]}. Chỉ điền quote và replacement nếu có thể thay một đoạn cụ thể. Nguồn: ' + context,

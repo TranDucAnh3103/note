@@ -481,9 +481,10 @@ export const useNoteRevisions = (id: string, enabled = true) => {
 export const useRestoreNoteRevision = (noteId: string) => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (revisionId: string) =>
-      noteApi.restoreRevision(noteId, revisionId),
-    onSuccess: () => {
+    mutationFn: ({ revisionId, expectedUpdatedAt }: { revisionId: string; expectedUpdatedAt: string }) =>
+      noteApi.restoreRevision(noteId, revisionId, expectedUpdatedAt),
+    onSuccess: (restored) => {
+      queryClient.setQueryData([...NOTES_QUERY_KEY, noteId], restored);
       invalidateNoteCollections(queryClient);
       queryClient.invalidateQueries({
         queryKey: [...NOTES_QUERY_KEY, noteId],
@@ -494,6 +495,7 @@ export const useRestoreNoteRevision = (noteId: string) => {
       toast.success("Đã khôi phục phiên bản ghi chú");
     },
     onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: [...NOTES_QUERY_KEY, noteId] });
       toast.error(error.message);
     },
   });
